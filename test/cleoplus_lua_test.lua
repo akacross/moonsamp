@@ -63,7 +63,7 @@ for name, f in pairs(cp) do
     elseif type(f) == 'function' and not plain[name] and not name:find('^_') then count = count + 1 end
 end
 check(count == 139, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
-check(evcount == 9, ('nine script events (%d)'):format(evcount))
+check(evcount == 10, ('ten script events (%d)'):format(evcount))
 
 local ends = true
 for mode = 0, 10 do
@@ -158,6 +158,13 @@ do
     push(0x0ED3, 0x501, 2)
     cp._pumpEvents()
     check(#got == 1 and got[1][2] == 0x501, 'a callback that errors does not stop the next')
+    got = {}
+    cp.setScriptEventBulletImpact(true, rec('bullet'))
+    push(0x0EE0, 0x101, -1, 3 + 1 * 256, 31, fbits(12.5), fbits(-3), fbits(40.25))
+    cp._pumpEvents()
+    local b = got[#got] or {}
+    check(b[1] == 'bullet' and b[2] == 0x101 and b[3] == -1 and b[4] == 31 and b[5] == 12.5 and b[6] == -3
+          and b[7] == 40.25 and b[8] == 3 and b[9] == 1, 'bullet impact: owner, victim, weapon, x, y, z, owner and victim types')
     check(not pcall(cp.setScriptEventCharCreate, true, 5), 'a callback must be a function')
     cp._bindEvents(nil)
     check(not pcall(cp.setScriptEventOnMenu, true, creates), 'an older moonsamp.asi: an error, not silence')

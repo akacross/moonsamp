@@ -218,6 +218,7 @@ local ARGS = {
     [0x0ED8] = function(v) return true end,
     [0x0EDE] = function(v) return v[1], v[2] % 4294967296, v[3], v[4], float(v[5]) end,
     [0x0EDF] = function(v) return v[1], v[2], v[3], float(v[4]) end,
+    [0x0EE0] = function(v) return v[1], v[2], v[4], float(v[5]), float(v[6]), float(v[7]), v[3] % 256, math.floor(v[3] / 256) end,
 }
 local function pool_args(v) return v[1], v[2] end
 
@@ -297,6 +298,9 @@ function M.setScriptEventOnMenu(toggle, fn) return set_event(0x0ED8, toggle, fn)
 function M.setScriptEventCharDamage(toggle, fn) return set_event(0x0EDE, toggle, fn) end
 -- (toggle, fn): fn(car, char, weaponType, intensity) for each weapon hit; char is -1 when none
 function M.setScriptEventCarWeaponDamage(toggle, fn) return set_event(0x0EDF, toggle, fn) end
+-- (toggle, fn): fn(owner, victim, weaponType, x, y, z, ownerType, victimType) for each bullet that hits;
+-- a handle is -1 when there is none or it is a building; types are 0 none, 1 building, 2 car, 3 char, 4 object
+function M.setScriptEventBulletImpact(toggle, fn) return set_event(0x0EE0, toggle, fn) end
 
 -- easing and noise: plain math, so computed here, not by an opcode
 

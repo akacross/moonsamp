@@ -35,7 +35,7 @@
 
 ## Not yet
 
-Coming in later versions: the bullet impact event (0EE0), the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
+Coming in later versions: the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
 0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
 models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
@@ -64,4 +64,6 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 - Script events come a frame late, from the script's own thread. Creates and
   deletes come from comparing the pools' slots each frame, not from hooks, so
   an entity made and removed within one frame is never seen. The pause menu
-  event fires once as the menu opens, not every frame it is open.
+  event fires once as the menu opens, not every frame it is open. The bullet
+  impact event gives handles, entity types and where the bullet hit, not
+  entity and colpoint pointers, which are stale by the time it runs.

@@ -6,7 +6,7 @@
 
 - CLEO+'s script events for MoonLoader scripts, as callbacks in
   cleoplus.lua: chars, cars and objects created and deleted, the pause menu
-  opening, char damage and car weapon damage
+  opening, char damage, car weapon damage and bullet impacts
   (`cp.setScriptEventCharCreate(true, function(char, model) ... end)` and
   the rest). They run from the script's own thread on its next frame.
 

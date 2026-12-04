@@ -52,6 +52,18 @@ static struct { void *objects; uint8_t *flags; int size, first_free; }
 #define CAR_H (1 << 8 | 0x02)
 #define OBJ_H (1 << 8 | 0x03)
 
+/* Stands in for CWeapon::DoBulletImpact behind a redirected call. */
+typedef void (__attribute__((thiscall)) *ImpactFn)(void *, void *, void *, void *, void *, void *, int);
+static void *impact_self, *impact_victim;
+static int impact_inc = -1;
+static void __attribute__((thiscall)) fake_impact(void *self, void *owner, void *victim, void *start, void *end, void *cp, int inc)
+{
+    (void)owner; (void)start; (void)end; (void)cp;
+    impact_self = self; impact_victim = victim; impact_inc = inc;
+}
+
+static uint32_t call_target(uint32_t site) { return site + 5 + *(int32_t *)(uintptr_t)(site + 1); }
+
 __declspec(dllexport) int run(void)
 {
     HMODULE m;
@@ -545,6 +557,41 @@ __declspec(dllexport) int run(void)
                 n += i;
             check(n == 4096 - 15 && drain(&cur, ev, 16) == 0, "and the rest of the ring after it");
             ped_flags[1] = 0x01;
+
+            {
+                static const uint32_t sites[5] = { 0x73CD92, 0x741199, 0x7411DF, 0x7412DF, 0x741E30 };
+                static uint8_t building[0x40];
+                static float colpoint[11] = { 12.5f, -3.0f, 40.25f };
+                int32_t weapon = 31;
+                uint8_t *site = (uint8_t *)(uintptr_t)sites[0];
+                DWORD old;
+                int hooked = 0;
+                for (i = 0, n = 0; i < 5; i++)
+                    n += *(uint8_t *)(uintptr_t)sites[i] == 0xE8 && call_target(sites[i]) == 0x73B550;
+                check(n == 5, "the five DoBulletImpact calls are stock before 0EE0");
+                VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old);
+                *(int32_t *)(site + 1) = (int32_t)((uint8_t *)(void *)fake_impact - (site + 5));   /* another mod's redirect */
+                cur = (uint32_t)want(0x0EE0);
+                for (i = 0; i < 5; i++)
+                    hooked += *(uint8_t *)(uintptr_t)sites[i] == 0xE8 && call_target(sites[i]) != 0x73B550
+                              && call_target(sites[i]) != (uint32_t)(uintptr_t)(void *)fake_impact;
+                check((int)cur >= 0 && hooked == 5, "bullet impact on: all five calls go through moonsamp");
+                AT(PED, 0x36, uint8_t) = 3;
+                AT(CAR, 0x36, uint8_t) = 2;
+                building[0x36] = 1;
+                while (drain(&cur, ev, 16) > 0) {}         /* the ped slot the last check left changed */
+                ((ImpactFn)(uintptr_t)call_target(sites[0]))(&weapon, PED, CAR, colpoint, colpoint, colpoint, 7);
+                n = drain(&cur, ev, 16);
+                check(impact_self == &weapon && impact_victim == CAR && impact_inc == 7,
+                      "the call goes on to the target the site had, its args intact");
+                check(n == 1 && ev[0] == 0x0EE0 && ev[1] == PED_H && ev[2] == CAR_H && ev[3] == (3 | 2 << 8) && ev[4] == 31
+                      && ((float *)ev)[5] == 12.5f && ((float *)ev)[6] == -3.0f && ((float *)ev)[7] == 40.25f,
+                      "0EE0: owner, victim, their types, the weapon and where it hit");
+                ((ImpactFn)(uintptr_t)call_target(sites[0]))(&weapon, NULL, building, colpoint, colpoint, colpoint, 0);
+                n = drain(&cur, ev, 16);
+                check(n == 1 && ev[1] == -1 && ev[2] == -1 && ev[3] == (0 | 1 << 8),
+                      "no owner and a building hit: both handles -1, the building's type kept");
+            }
         }
     }
 

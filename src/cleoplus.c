@@ -1644,6 +1644,7 @@ static void hooks_install(void)
 #define EV_ON_MENU       0x0ED8
 #define EV_CHAR_DAMAGE   0x0EDE
 #define EV_CAR_DAMAGE    0x0EDF
+#define EV_BULLET_IMPACT 0x0EE0
 
 typedef struct { int32_t type, v[EVENT_INTS]; } Event;
 static Event *events;
@@ -1652,18 +1653,26 @@ static uint32_t events_wanted;      /* bit per type, from EV_CHAR_DELETE */
 
 static int event_wanted(int type)
 {
-    return type >= EV_CHAR_DELETE && type <= EV_CAR_DAMAGE && (events_wanted >> (type - EV_CHAR_DELETE) & 1);
+    return type >= EV_CHAR_DELETE && type <= EV_BULLET_IMPACT && (events_wanted >> (type - EV_CHAR_DELETE) & 1);
+}
+
+static Event *event_new(int type)
+{
+    Event *ev;
+    if (!events || !event_wanted(type))
+        return NULL;
+    ev = &events[event_seq++ % EVENT_RING];
+    memset(ev, 0, sizeof *ev);
+    ev->type = type;
+    return ev;
 }
 
 static void event_push(int type, int32_t a, int32_t b, int32_t c, int32_t d, int32_t e)
 {
-    Event *ev;
-    if (!events || !event_wanted(type))
+    Event *ev = event_new(type);
+    if (!ev)
         return;
-    ev = &events[event_seq++ % EVENT_RING];
-    ev->type = type;
     ev->v[0] = a; ev->v[1] = b; ev->v[2] = c; ev->v[3] = d; ev->v[4] = e;
-    ev->v[5] = ev->v[6] = 0;
 }
 
 /* ---- last-frame damage, damage anims -------------------------------- */
@@ -1864,6 +1873,76 @@ static void damage_install(void)
     }
 }
 
+/* Bullet impacts: CWeapon::DoBulletImpact's five callers go through a stub
+ * that records the hit and jumps on to what each site called, so another
+ * mod's redirect stays in the chain. */
+static const uint32_t bullet_sites[5] = { 0x73CD92, 0x741199, 0x7411DF, 0x7412DF, 0x741E30 };
+
+static int32_t entity_ref(uint8_t *e, int32_t *type)
+{
+    static const struct { uint32_t pool_ptr; int size; PoolRefFn ref; } pools[5] = {
+        { 0 }, { 0 }, { 0xB74494, 0xA18, GetVehRef }, { 0xB74490, 0x7C4, GetPedRef }, { 0xB7449C, 0x19C, GetObjectRef },
+    };
+    uint8_t *pool;
+    int t, i;
+    *type = 0;
+    if (!e)
+        return -1;
+    *type = t = AT(e, 0x36, uint8_t) & 7;       /* CEntity::m_nType */
+    if (t < 2 || t > 4 || !(pool = *(uint8_t **)(uintptr_t)pools[t].pool_ptr))
+        return -1;
+    i = (int)((e - AT(pool, 0, uint8_t *)) / pools[t].size);
+    if (e < AT(pool, 0, uint8_t *) || i >= AT(pool, 8, int32_t) || (AT(pool, 4, uint8_t *)[i] & 0x80))
+        return -1;
+    return pools[t].ref(e);
+}
+
+/* args: owner, victim, start, end, colPoint, incrementalHit */
+static void __cdecl record_bullet(int32_t *weapon, uint32_t *args)
+{
+    Event *ev;
+    int32_t owner_type, victim_type;
+    float *at = (float *)(uintptr_t)args[4];
+    if (!event_wanted(EV_BULLET_IMPACT) || !(ev = event_new(EV_BULLET_IMPACT)))
+        return;
+    ev->v[0] = entity_ref((uint8_t *)(uintptr_t)args[0], &owner_type);
+    ev->v[1] = entity_ref((uint8_t *)(uintptr_t)args[1], &victim_type);
+    ev->v[2] = owner_type | victim_type << 8;
+    ev->v[3] = weapon ? *weapon : 0;            /* CWeapon::m_eWeaponType */
+    if (at)
+        memcpy(&ev->v[4], at, 12);              /* CColPoint::m_vecPoint */
+}
+
+static void bullet_install(void)
+{
+    static int done;
+    uint8_t *code, *t;
+    int i, n = 0;
+    if (done)
+        return;
+    done = 1;
+    if (!(code = t = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE)))
+        return;
+    for (i = 0; i < 5; i++) {
+        uint8_t *site = (uint8_t *)(uintptr_t)bullet_sites[i], *at = t;
+        if (site[0] != 0xE8) {
+            ms_log("cleoplus: %08X is not a call; its bullet impacts are not seen", bullet_sites[i]);
+            continue;
+        }
+        *t++ = 0x60; *t++ = 0x9C;                               /* pushad, pushfd */
+        *t++ = 0x8D; *t++ = 0x44; *t++ = 0x24; *t++ = 0x28;     /* lea eax, [esp+28h]: the args */
+        *t++ = 0x50; *t++ = 0x51;                               /* push eax, push ecx */
+        t = emit_call(t, record_bullet);
+        *t++ = 0x83; *t++ = 0xC4; *t++ = 0x08;
+        *t++ = 0x9D; *t++ = 0x61;
+        t = emit_jmp(t, bullet_sites[i] + 5 + *(int32_t *)(site + 1));
+        if (redirect_call(bullet_sites[i], at))
+            n++;
+    }
+    if (n < 5)
+        ms_log("cleoplus: %d of 5 bullet impact calls hooked", n);
+}
+
 /* Creation and deletion: each pool's slot flags against last frame's (bit
  * 0x80 free, the rest the count that makes the handle). No hook, so nothing
  * clashes with SA-MP or CLEO+.cleo. A slot freed and filled again since
@@ -1935,12 +2014,14 @@ static void events_poll(void)
 __declspec(dllexport) int __cdecl moonsamp_events_want(int type)
 {
     int i;
-    if (type < EV_CHAR_DELETE || type > EV_CAR_DAMAGE || type == 0x0ED9 || (type > EV_ON_MENU && type < EV_CHAR_DAMAGE))
+    if (type < EV_CHAR_DELETE || type > EV_BULLET_IMPACT || type == 0x0ED9 || (type > EV_ON_MENU && type < EV_CHAR_DAMAGE))
         return -1;
     if (!events && !(events = VirtualAlloc(NULL, EVENT_RING * sizeof *events, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)))
         return -1;
     if (type == EV_CHAR_DAMAGE || type == EV_CAR_DAMAGE)
         damage_install();
+    if (type == EV_BULLET_IMPACT)
+        bullet_install();
     if (type == EV_ON_MENU && !event_wanted(type))
         menu_was = *(uint8_t *)0xBA67A4 != 0;
     events_wanted |= 1u << (type - EV_CHAR_DELETE);

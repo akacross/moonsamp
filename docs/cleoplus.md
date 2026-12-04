@@ -208,6 +208,7 @@ CLEO+ runs an event's label inside the game's call. A Lua callback can't run the
 | [0ED8](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0ED8) | `setScriptEventOnMenu(toggle, fn)` |  | `SET_SCRIPT_EVENT_ON_MENU` | fn(justPaused) when the pause menu opens |
 | [0EDE](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EDE) | `setScriptEventCharDamage(toggle, fn)` |  | `SET_SCRIPT_EVENT_CHAR_DAMAGE` | fn(char, entity, weaponType, bodyPart, intensity) for each hit; entity is a pointer |
 | [0EDF](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EDF) | `setScriptEventCarWeaponDamage(toggle, fn)` |  | `SET_SCRIPT_EVENT_CAR_WEAPON_DAMAGE` | fn(car, char, weaponType, intensity) for each weapon hit; char is -1 when none |
+| [0EE0](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EE0) | `setScriptEventBulletImpact(toggle, fn)` |  | `SET_SCRIPT_EVENT_BULLET_IMPACT` | fn(owner, victim, weaponType, x, y, z, ownerType, victimType) for each bullet that hits; a handle is -1 when there is none or it is a building; types are 0 none, 1 building, 2 car, 3 char, 4 object |
 
 ## Easing and noise: plain math, so computed here, not by an opcode
 
@@ -256,7 +257,7 @@ CLEO+ runs an event's label inside the game's call. A Lua callback can't run the
 
 ## Not yet
 
-Coming in later versions: the bullet impact event (0EE0), the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
+Coming in later versions: the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
 0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
 models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
@@ -285,4 +286,6 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 - Script events come a frame late, from the script's own thread. Creates and
   deletes come from comparing the pools' slots each frame, not from hooks, so
   an entity made and removed within one frame is never seen. The pause menu
-  event fires once as the menu opens, not every frame it is open.
+  event fires once as the menu opens, not every frame it is open. The bullet
+  impact event gives handles, entity types and where the bullet hit, not
+  entity and colpoint pointers, which are stale by the time it runs.

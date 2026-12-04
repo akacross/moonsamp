@@ -119,13 +119,14 @@ local function run(cp)
     value('getTimeNotTouchingPad(0)', cp.getTimeNotTouchingPad(0))
 
     -- an object, seen by the script events too
-    local made, gone, hits, cars = {}, {}, 0, 0
+    local made, gone, hits, cars, bullets = {}, {}, 0, 0, 0
     local function on_made(h, m) made[h] = m end
     local function on_gone(h, m) gone[h] = m end
     cp.setScriptEventObjectCreate(true, on_made)
     cp.setScriptEventObjectDelete(true, on_gone)
     cp.setScriptEventCharDamage(true, function() hits = hits + 1 end)
     cp.setScriptEventCarCreate(true, function() cars = cars + 1 end)
+    cp.setScriptEventBulletImpact(true, function() bullets = bullets + 1 end)
     local obj = cp.createObjectNoSave(1337, px, py + 3, pz, true, true)
     check('createObjectNoSave 1337', obj and obj ~= -1 and doesObjectExist(obj), obj)
     if obj and obj ~= -1 and doesObjectExist(obj) then
@@ -143,7 +144,7 @@ local function run(cp)
     end
     cp.setScriptEventObjectCreate(false, on_made)
     cp.setScriptEventObjectDelete(false, on_gone)
-    value('char hits / cars streamed in while the check ran (events)', hits, cars)
+    value('char hits / cars streamed in / bullet impacts while the check ran (events)', hits, cars, bullets)
 
     -- cops and seeded random numbers
     value('getClosestCopNearPos(player, 200)', cp.getClosestCopNearPos(px, py, pz, 200, true, true, true))
