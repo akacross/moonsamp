@@ -90,7 +90,7 @@ static LPARAM game_keys[256];           /* last key message lParam per key, nega
  * with nothing there (unhooked under a later subclass) it ends the chain. */
 #define RING_MSG (WM_USER + 7)
 static WNDPROC below, stub_orig;
-static int samp_hits, class_hits, stub_depth;
+static int samp_hits, class_hits, stub_depth, stub_copies;
 static LRESULT CALLBACK dxvk_stub(HWND w, UINT m, WPARAM wp, LPARAM lp)
 {
     LRESULT r;
@@ -100,6 +100,8 @@ static LRESULT CALLBACK dxvk_stub(HWND w, UINT m, WPARAM wp, LPARAM lp)
         stub_depth--;
         return 0;
     }
+    if (stub_copies)                    /* a W/A hop copies the text buffer: a new lParam each round */
+        lp += 0x808;
     r = CallWindowProcA(stub_orig, w, m, wp, lp);
     stub_depth--;
     return r;
@@ -704,6 +706,11 @@ __declspec(dllexport) int run(void)
     check(stub_depth == 0 && samp_hits == 2, "hooked again on top: the message comes round once, not until the stack runs out");
     check(class_hits == 1, "and then reaches the window class's procedure");
     check(log_has("came round the window procedures"), "moonsamp logs the ring");
+    stub_copies = 1;
+    SendMessageA(hwnd, RING_MSG, 5, 0x10000);
+    check(stub_depth == 0 && samp_hits == 3 && class_hits == 2,
+          "a ring that hands on a new lParam each round (WM_GETTEXT through CallWindowProcW) is broken too");
+    stub_copies = 0;
     SendMessageA(hwnd, WM_KEYDOWN, 'S', 0x001F0001);
     check(game_keys['S'] == 0x001F0001, "keys still reach SA-MP's procedure");
     SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)stub_orig);

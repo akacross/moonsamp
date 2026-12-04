@@ -546,16 +546,19 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp);
  * fullscreen it hooks again, and the old stub then calls the top of the
  * chain, which comes round to here and overflows the stack. A message that
  * comes back while this procedure still has it goes on to the window class's
- * procedure (the game's), where the old stub would have sent it. */
+ * procedure (the game's), where the old stub would have sent it. lParam is
+ * not compared: a procedure passing an ANSI window's message on with
+ * CallWindowProcW (urp-client) gets a converted copy of a text buffer each
+ * round (WM_GETTEXT, 2026-12-04). */
 #define RING_DEPTH 16
-static struct { HWND w; UINT msg; WPARAM wp; LPARAM lp; } inside[RING_DEPTH];
+static struct { HWND w; UINT msg; WPARAM wp; } inside[RING_DEPTH];
 static int depth, ring_logged;
 
-static int came_round(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+static int came_round(HWND w, UINT msg, WPARAM wp)
 {
     int i;
     for (i = 0; i < depth && i < RING_DEPTH; i++)
-        if (inside[i].w == w && inside[i].msg == msg && inside[i].wp == wp && inside[i].lp == lp)
+        if (inside[i].w == w && inside[i].msg == msg && inside[i].wp == wp)
             return 1;
     return 0;
 }
@@ -593,13 +596,12 @@ static LRESULT input(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     LRESULT r;
-    if (came_round(w, msg, wp, lp))
+    if (came_round(w, msg, wp))
         return past_ring(w, msg, wp, lp);
     if (depth < RING_DEPTH) {
         inside[depth].w = w;
         inside[depth].msg = msg;
         inside[depth].wp = wp;
-        inside[depth].lp = lp;
     }
     depth++;
     r = input(w, msg, wp, lp);
