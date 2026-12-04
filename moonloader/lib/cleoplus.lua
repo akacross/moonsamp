@@ -128,6 +128,18 @@ def('getFixedXyAspectRatio',                 0x0E0F, 'ff', 'ff')           -- (x
 def('getCurrentSaveSlot',                    0x0E2C, '', 'i')              -- (): slot
 def('isGameFirstStart',                      0x0E2D, '', '', true)         -- ()
 
+-- drawing: queued for a draw event and drawn there once, so call it every frame
+
+--[[ Draw events: 0 before drawing, 1 after drawing, 2 before the HUD, 3 after
+it, 4 before the radar, 5 after it, 6 before the radar overlay, 7 after it, 8
+before the blips, 9 after them, 10 after the fade. Positions and sizes are in
+640x448 units. A texture is an RwTexture pointer, from newopcodes.lua's
+loadTextureFrom*File or findTextureInTxd*, or 0 for none. A mask is a
+pointer to x, y floats, drawn as a triangle strip. Needs moonsamp 0.13.0. ]]
+def('drawTexturePlus',                       0x0E1E, 'iiffffffbiiiiii', '') -- (texture, drawEvent, posX, posY, sizeX, sizeY, angle, depth, fixAr, maskVertCount, maskVertArray, red, green, blue, alpha)
+def('drawString',                            0x0E62, 'siffffbi', '')       -- (text, drawEvent, posX, posY, sizeX, sizeY, fixAr, font)
+def('drawStringExt',                         0x0E63, 'siffffbibifbiiiiiiiiiibiiii', '') -- (text, drawEvent, posX, posY, sizeX, sizeY, fixAr, font, prop, align, wrap, justify, red, green, blue, alpha, edge, shadow, dropRed, dropGreen, dropBlue, dropAlpha, background, backRed, backGreen, backBlue, backAlpha)
+
 -- pickups (MoonLoader v.027 has its own: getAllPickups and the rest)
 def('getPickupThisCoord',                    0x0E33, 'fffb', 'i', true)    -- (x, y, z, onlyValid): handle
 def('getPickupModel',                        0x0E34, 'i', 'i', true)       -- (pickup): modelId
@@ -194,7 +206,7 @@ run there, so moonsamp.asi queues the event and the callbacks run from a
 thread of this script, once a frame. A deleted entity is gone by then: its
 handle and model come with the event. A create deleted again within the
 frame is left out. A callback that errors is reported and the rest still
-run. toggle false takes fn off again. ]]
+run. `toggle` false takes `fn` off again. Needs moonsamp 0.13.0. ]]
 local ffi = require 'ffi'
 pcall(ffi.cdef, 'int moonsamp_events_want(int type); int moonsamp_events(uint32_t *cursor, int32_t *out, int max);')
 local events

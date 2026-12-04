@@ -51,6 +51,10 @@ give, give_cond = { 1000, 0x12345678 }, 1
 local ok2, id, task = cp.getCharSimplestActiveTask(1)
 check(ok2 and id == 1000 and task == 0x12345678, 'getCharSimplestActiveTask: an id and a pointer')
 
+cp.drawStringExt('hi', 3, 1, 2, 3, 4, true, 1, true, 1, 640, false, 1, 2, 3, 4, 1, 0, 5, 6, 7, 8, true, 9, 10, 11, 12)
+check(last.op == 0x0E63 and #last.types == 27 and last.types:sub(1, 1) == 's' and last.input[27] == 12,
+      'drawStringExt: a string and 26 more')
+
 cp.getModelByName('infernus')
 check(last.op == 0x0E9C and last.types == 's', 'getModelByName takes a string')
 
@@ -62,7 +66,7 @@ for name, f in pairs(cp) do
     if type(f) == 'function' and name:find('^setScriptEvent') then evcount = evcount + 1
     elseif type(f) == 'function' and not plain[name] and not name:find('^_') then count = count + 1 end
 end
-check(count == 139, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
+check(count == 142, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
 check(evcount == 10, ('ten script events (%d)'):format(evcount))
 
 local ends = true

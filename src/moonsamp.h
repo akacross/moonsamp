@@ -153,6 +153,13 @@ void sfmore_tick(void);
 void cleoplus_install(void);
 void cleoplus_tick(void);
 
+/* cleodraw.c: CLEO+'s drawing opcodes and draw events */
+int8_t __stdcall cleodraw_0E1E(Script *s);
+int8_t __stdcall cleodraw_0E62(Script *s);
+int8_t __stdcall cleodraw_0E63(Script *s);
+void cleodraw_tick(void);
+void cleodraw_forget(void *texture);  /* drops queued sprites drawn with it */
+
 /* cleo5.c */
 void cleo5_install(void);
 void cleo5_tick(void);

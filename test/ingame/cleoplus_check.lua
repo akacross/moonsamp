@@ -5,6 +5,7 @@
 
     Copy into moonloader/tests/ and run it from the /sh menu: once you are
     spawned it writes moonloader/logs/cleoplus_check.log and unloads. It
+    draws a red box and two texts top left for 3 s (CLEO+ drawing),
     makes one object 3 m north of you and deletes it (the script events
     must see both), sets the rain and
     next weather back to what they were, and locks your movement and the
@@ -145,6 +146,23 @@ local function run(cp)
     cp.setScriptEventObjectCreate(false, on_made)
     cp.setScriptEventObjectDelete(false, on_gone)
     value('char hits / cars streamed in / bullet impacts while the check ran (events)', hits, cars, bullets)
+
+    -- drawing: a red box before the HUD and a text after it, for 3 s; look for them top left
+    do
+        local memory = require 'memory'
+        local t0 = os.clock()
+        while os.clock() - t0 < 3 do
+            cp.drawTexturePlus(0, 2, 80, 60, 120, 40, 0, 0, false, 0, 0, 200, 0, 0, 160)
+            cp.drawString('cleoplus draw check', 3, 30, 50, 0.5, 1.2, false, 1)
+            cp.drawStringExt('~y~drawStringExt', 3, 30, 70, 0.4, 1, false, 2, true, 1, 640, false,
+                255, 255, 255, 255, 0, 1, 0, 0, 0, 255, false, 0, 0, 0, 0)
+            wait(0)
+        end
+        local site = 0x53E52B
+        local target = site + 5 + memory.getint32(site + 1)
+        check('drawing hooked the jump to CFont::DrawFonts', target ~= 0x71A210, ('%08X'):format(target))
+        value('did a red box and two texts show top left for 3 s? (look)', 'see the screen')
+    end
 
     -- cops and seeded random numbers
     value('getClosestCopNearPos(player, 200)', cp.getClosestCopNearPos(px, py, pz, 200, true, true, true))

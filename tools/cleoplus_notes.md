@@ -35,8 +35,7 @@
 
 ## Not yet
 
-Coming in later versions: the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
-0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
+Coming in later versions: CLEO blips (0E2A, 0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
 models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
 
@@ -67,3 +66,7 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
   event fires once as the menu opens, not every frame it is open. The bullet
   impact event gives handles, entity types and where the bullet hit, not
   entity and colpoint pointers, which are stale by the time it runs.
+- The drawing opcodes take at most 256 sprites and 128 texts per draw event
+  a frame; CLEO+ has no limit. What a script queues for an event that
+  doesn't come that frame (the radar hidden, the menu open) is dropped, not
+  drawn later. 0D7D also drops queued sprites with the texture it frees.

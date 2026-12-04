@@ -9,6 +9,10 @@
   opening, char damage, car weapon damage and bullet impacts
   (`cp.setScriptEventCharCreate(true, function(char, model) ... end)` and
   the rest). They run from the script's own thread on its next frame.
+- CLEO+'s drawing opcodes, for CLEO scripts and in cleoplus.lua:
+  `drawTexturePlus`, `drawString` and `drawStringExt` draw a sprite or text
+  once at one of CLEO+'s eleven draw events (before or after the HUD, the
+  radar, the blips and the rest).
 
 **Fixed**
 

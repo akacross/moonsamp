@@ -593,6 +593,7 @@ void samp_tick(void)
     sfrender_tick();
     cleo5_tick();
     cleoplus_tick();
+    cleodraw_tick();
     draw_tick();
     if (!build())
         return;

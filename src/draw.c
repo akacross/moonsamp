@@ -625,8 +625,10 @@ static int8_t __stdcall op_0D7D(Script *s)
     for (i = n = 0; t && i < num_sprites; i++)
         if (sprites[i].texture != t)
             sprites[n++] = sprites[i];
-    if (t)
+    if (t) {
         num_sprites = n;
+        cleodraw_forget(t);
+    }
     for (i = 0; t && i < MAX_TEXTURES; i++)
         if (textures[i] == t) {
             RwTextureDestroy(t);

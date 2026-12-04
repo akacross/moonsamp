@@ -19,7 +19,7 @@ static void check(int ok, const char *what)
 }
 
 static RunFn run_op;
-static int32_t in[24], out[16];
+static int32_t in[32], out[16];
 static int cond;
 
 static int32_t fi(float f) { int32_t i; memcpy(&i, &f, 4); return i; }
@@ -63,6 +63,28 @@ static void __attribute__((thiscall)) fake_impact(void *self, void *owner, void 
 }
 
 static uint32_t call_target(uint32_t site) { return site + 5 + *(int32_t *)(uintptr_t)(site + 1); }
+
+/* A stand-in RenderWare engine and CFont::PrintString for the draw events. */
+typedef struct { float x, y, z, rhw; uint32_t color; float u, v; } Vert;
+static struct { int prim, n; Vert v0; } prims[16];
+static int num_prims, rs[32], empty_at = -1, num_printed;
+static char printed[64];
+static float printed_x, printed_y;
+static int __cdecl rw_state(int which, void *value) { if (which >= 0 && which < 32) rs[which] = (int)(intptr_t)value; return 1; }
+static int __cdecl rw_im2d(int prim, Vert *v, int n)
+{
+    if (num_prims < 16) { prims[num_prims].prim = prim; prims[num_prims].n = n; prims[num_prims].v0 = v[0]; }
+    num_prims++;
+    return 1;
+}
+static int __cdecl rw_any(void) { return 1; }
+static void __cdecl fake_empty(void) { empty_at = num_prims; }
+static void __cdecl fake_print(float x, float y, const char *text)
+{
+    printed_x = x, printed_y = y;
+    lstrcpynA(printed, text, sizeof printed);
+    num_printed++;
+}
 
 __declspec(dllexport) int run(void)
 {
@@ -595,6 +617,93 @@ __declspec(dllexport) int run(void)
         }
     }
 
+
+    /* ---- CLEO+ drawing: 0E1E, 0E62, 0E63 ---- */
+    {
+        static const uint32_t draw_sites[9] = { 0x53E293, 0x53E298, 0x53E52B, 0x58FC53, 0x5759E4, 0x5869BF, 0x58AA2D, 0x575B44, 0x53EB9D };
+        static void *engine[64];
+        static float mask[8] = { 0, 0, 100, 0, 0, 100, 100, 100 };
+        void *keep_engine = *(void **)0xC97B24;
+        int32_t keep_w = *(int32_t *)0xC17044, keep_h = *(int32_t *)0xC17048;
+        uint8_t *site = (uint8_t *)0x53E293, *print_at = (uint8_t *)0x71A700, keep_print[5];
+        uint32_t stock[9];
+        void (*frame)(void);
+        DWORD old;
+        int k, hooked = 0;
+        for (k = 0; k < 64; k++)
+            engine[k] = (void *)rw_any;
+        engine[0x20 / 4] = (void *)rw_state;
+        engine[0x30 / 4] = (void *)rw_im2d;
+        *(void **)0xC97B24 = engine;
+        *(int32_t *)0xC17044 = 640, *(int32_t *)0xC17048 = 448;
+        for (k = 0; k < 9; k++)
+            stock[k] = call_target(draw_sites[k]);
+        VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old);
+        *(int32_t *)(site + 1) = (int32_t)((uint8_t *)(void *)fake_empty - (site + 5));
+        VirtualProtect(print_at, 5, PAGE_EXECUTE_READWRITE, &old);
+        memcpy(keep_print, print_at, 5);
+        print_at[0] = 0xE9;
+        *(int32_t *)(print_at + 1) = (int32_t)((uint8_t *)(void *)fake_print - (print_at + 5));
+
+        in[0] = 0, in[1] = 0, in[2] = fi(320), in[3] = fi(224), in[4] = fi(64), in[5] = fi(32), in[6] = fi(0), in[7] = fi(0);
+        in[8] = 0, in[9] = 0, in[10] = 0, in[11] = 255, in[12] = 0, in[13] = 0, in[14] = 255;
+        op(0x0E1E, "iiffffffiiiiiii", 0);
+        in[0] = ptr("HELLO"), in[1] = 1, in[2] = fi(10), in[3] = fi(20), in[4] = fi(0.5f), in[5] = fi(1), in[6] = 0, in[7] = 1;
+        op(0x0E62, "siffffii", 0);
+        site = (uint8_t *)0x53E293;
+        for (k = 0; k < 9; k++)
+            hooked += call_target(draw_sites[k]) != stock[k] && (k != 0 || call_target(draw_sites[k]) != (uint32_t)(uintptr_t)(void *)fake_empty);
+        check(hooked == 9, "0E1E: all nine draw event calls go through moonsamp");
+        frame = (void (*)(void))(uintptr_t)call_target(0x53E293);
+        frame();
+        check(num_prims == 1 && prims[0].prim == 5 && prims[0].n == 4 && empty_at == 1,
+              "a sprite for BeforeDrawing is drawn before Render2dStuff's call, which still runs");
+        check(close_to(prims[0].v0.x, 352) && close_to(prims[0].v0.y, 208),         /* vertex 0 is SetVertices' third corner */
+              "where CLEO+ puts it: turned half round when unmasked, 640x448 units");
+        check(num_printed == 1 && strcmp(printed, "HELLO") == 0 && close_to(printed_x, 10) && close_to(printed_y, 20),
+              "0E62: the text for AfterDrawing is printed after the call");
+        num_prims = 0, num_printed = 0;
+        frame();
+        check(num_prims == 0 && num_printed == 0, "each is drawn once");
+
+        in[0] = 0, in[1] = 1, in[2] = fi(50), in[3] = fi(50), in[4] = fi(100), in[5] = fi(100), in[6] = fi(0), in[7] = fi(0.5f);
+        in[8] = 0, in[9] = 4, in[10] = ptr(mask), in[11] = in[12] = in[13] = in[14] = 255;
+        op(0x0E1E, "iiffffffiiiiiii", 0);
+        mask[0] = 999;                  /* copied when queued */
+        frame();
+        check(num_prims == 2 && prims[0].prim == 4 && prims[0].n == 4 && close_to(prims[0].v0.x, 0)
+              && prims[1].prim == 4 && prims[1].n == 4,
+              "a masked sprite: the mask strip as queued, then the sprite strip");
+        check(rs[6] == 0 && rs[8] == 0 && rs[1] == 0, "the depth test and write are off again after it");
+
+        in[0] = ptr("EXT"), in[1] = 1, in[2] = fi(5), in[3] = fi(6), in[4] = fi(1), in[5] = fi(1), in[6] = 0, in[7] = 2;
+        in[8] = 1, in[9] = 2, in[10] = fi(600), in[11] = 0;
+        in[12] = 255, in[13] = 255, in[14] = 0, in[15] = 255, in[16] = 0, in[17] = 2;
+        in[18] = 0, in[19] = 0, in[20] = 0, in[21] = 255, in[22] = 1, in[23] = 0, in[24] = 0, in[25] = 0, in[26] = 128;
+        op(0x0E63, "siffffiiiifiiiiiiiiiiiiiiii", 0);
+        num_printed = 0;
+        frame();
+        check(num_printed == 1 && strcmp(printed, "EXT") == 0 && close_to(printed_x, 5), "0E63 reads its 27 params and prints");
+        memset(in, 0, sizeof in);
+        in[0] = 0x5000, in[1] = 0;      /* a texture 0D7D frees before the draw */
+        op(0x0E1E, "iiffffffiiiiiii", 0);
+        in[0] = 0x5000;
+        op(0x0D7D, "i", 0);
+        num_prims = 0;
+        frame();
+        check(num_prims == 0, "0D7D drops a queued sprite with the texture it frees");
+        in[0] = 0, in[1] = 11;
+        op(0x0E1E, "iiffffffiiiiiii", 0);
+        in[0] = ptr("X"), in[1] = -1;
+        op(0x0E62, "siffffii", 0);
+        num_prims = num_printed = 0;
+        frame();
+        check(num_prims == 0 && num_printed == 0, "a draw event out of range queues nothing");
+
+        memcpy(print_at, keep_print, 5);
+        *(void **)0xC97B24 = keep_engine;
+        *(int32_t *)0xC17044 = keep_w, *(int32_t *)0xC17048 = keep_h;
+    }
     printf("\n%d passed, %d failed\n", passed, failed);
     return failed != 0;
 }

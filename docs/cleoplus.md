@@ -116,6 +116,16 @@ Opcodes link to their page in [Sanny Builder's library](https://library.sannybui
 | [0E2C](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2C) | `getCurrentSaveSlot()` | slot | `GET_CURRENT_SAVE_SLOT` |  |
 | [0E2D](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2D) | `isGameFirstStart()` | ok | `IS_GAME_FIRST_START` |  |
 
+## Drawing: queued for a draw event and drawn there once, so call it every frame
+
+Draw events: 0 before drawing, 1 after drawing, 2 before the HUD, 3 after it, 4 before the radar, 5 after it, 6 before the radar overlay, 7 after it, 8 before the blips, 9 after them, 10 after the fade. Positions and sizes are in 640x448 units. A texture is an RwTexture pointer, from newopcodes.lua's loadTextureFrom*File or findTextureInTxd*, or 0 for none. A mask is a pointer to x, y floats, drawn as a triangle strip. Needs moonsamp 0.13.0.
+
+| Opcode | Function | Returns | SCM name | Notes |
+| --- | --- | --- | --- | --- |
+| [0E1E](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E1E) | `drawTexturePlus(texture, drawEvent, posX, posY, sizeX, sizeY, angle, depth, fixAr, maskVertCount, maskVertArray, red, green, blue, alpha)` |  | `DRAW_TEXTURE_PLUS` |  |
+| [0E62](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E62) | `drawString(text, drawEvent, posX, posY, sizeX, sizeY, fixAr, font)` |  | `DRAW_STRING` |  |
+| [0E63](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E63) | `drawStringExt(text, drawEvent, posX, posY, sizeX, sizeY, fixAr, font, prop, align, wrap, justify, red, green, blue, alpha, edge, shadow, dropRed, dropGreen, dropBlue, dropAlpha, background, backRed, backGreen, backBlue, backAlpha)` |  | `DRAW_STRING_EXT` |  |
+
 ## Pickups (MoonLoader v.027 has its own: getAllPickups and the rest)
 
 | Opcode | Function | Returns | SCM name | Notes |
@@ -212,6 +222,8 @@ CLEO+ runs an event's label inside the game's call. A Lua callback can't run the
 
 ## Easing and noise: plain math, so computed here, not by an opcode
 
+Modes 1-10: quadratic, cubic, quartic, quintic, sinusoidal, exponential, circular, elastic, back, bounce; any other is linear. Ways: 0 in, 1 out, 2 in-out.
+
 | Opcode | Function | Returns | SCM name | Notes |
 | --- | --- | --- | --- | --- |
 | [0E1F](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E1F) | `ease(k, mode, way)` | result | `EASE` |  |
@@ -257,8 +269,7 @@ CLEO+ runs an event's label inside the game's call. A Lua callback can't run the
 
 ## Not yet
 
-Coming in later versions: the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
-0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
+Coming in later versions: CLEO blips (0E2A, 0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
 models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
 
@@ -289,3 +300,7 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
   event fires once as the menu opens, not every frame it is open. The bullet
   impact event gives handles, entity types and where the bullet hit, not
   entity and colpoint pointers, which are stale by the time it runs.
+- The drawing opcodes take at most 256 sprites and 128 texts per draw event
+  a frame; CLEO+ has no limit. What a script queues for an event that
+  doesn't come that frame (the radar hidden, the menu open) is dropped, not
+  drawn later. 0D7D also drops queued sprites with the texture it frees.

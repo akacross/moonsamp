@@ -39,6 +39,7 @@ def ident(p):
 def parse(path):
     lines = open(path).read().split("\n")
     out, section, pending, i = [], None, [], 0
+    intros = {}
     defre = re.compile(r"^(def|audio)\('(\w+)',\s*0x([0-9A-F]{4}), '([^']*)', '([^']*)'(, true)?\)\s*(?:--\s*(.*))?$")
     fnre = re.compile(r"^function M\.(\w+)\(([^)]*)\)\s*(?:return.*?)?(?:--\s*(.*))?$")
     while i < len(lines):
@@ -50,7 +51,7 @@ def parse(path):
             out.append(dict(section=section, name=name, op=op, ins=ins, outs=outs, cond=bool(cond),
                             note=(" ".join(pending) + (" " + note if note else "")).strip(), audio=kind == "audio"))
             pending = []
-        elif f and f.group(1) != "_bind":
+        elif f and not f.group(1).startswith("_"):
             name, args, note = f.groups()
             body = " ".join(lines[i:i + 4])
             om = re.search(r"call\(0x([0-9A-F]{4})", body)
@@ -58,13 +59,22 @@ def parse(path):
                 om = re.match(r"(.*)", next((k for k, (e, c) in cmds.items() if camel(c["name"]) == name), ""))
                 om = om if om.group(1) else None
             cm = re.search(r"call\(0x[0-9A-F]{4}, .*?, ('[^']*'|[^,]+), (true|false)", body)
-            outs = cm.group(1).strip("'") if cm and cm.group(1).startswith("'") else "?"
+            outs = cm.group(1).strip("'") if cm and cm.group(1).startswith("'") else "" if "set_event(" in body else "?"
             out.append(dict(section=section, name=name, op=om.group(1) if om else "", hand=args, outs=outs,
                             cond=bool(cm and cm.group(2) == "true"), note=(" ".join(pending) + " " + (note or "")).strip()))
             pending = []
+        elif l.startswith("--[[") and section and not any(e["section"] == section for e in out):
+            # a block comment before a section's first function is its intro
+            block = [l[4:]]
+            while "]]" not in block[-1] and i + 1 < len(lines):
+                i += 1
+                block.append(lines[i])
+            intros[section] = " ".join(" ".join(block).split("]]")[0].split())
         elif l.startswith("-- "):
             text = l[3:].strip()
-            if (i == 0 or lines[i - 1].strip() == "") and not text.startswith("(") and not text.startswith("name, opcode"):
+            if text.startswith("For tests"):
+                pending = []
+            elif (i == 0 or lines[i - 1].strip() == "") and not text.startswith("(") and not text.startswith("name, opcode"):
                 section = text
                 pending = []
             elif text.startswith("name, opcode"):
@@ -74,7 +84,7 @@ def parse(path):
         elif l.strip() == "":
             pending = []
         i += 1
-    return out
+    return out, intros
 
 def row(e, base):
     ext, c = cmds.get(e["op"], (None, None))
@@ -125,7 +135,7 @@ def row(e, base):
     return f"| {link} | `{e['name']}({args})` | {rets or ''} | {scm} | {note} |"
 
 def write(lib, title, intro, out, extra=""):
-    entries = parse(LIB + lib)
+    entries, intros = parse(LIB + lib)
     text = [f"# {title}", "", intro, "",
             "Opcodes link to their page in [Sanny Builder's library](https://library.sannybuilder.com/#/sa); "
             "parameter names follow it. Functions with a condition return it first (`ok`), then their outputs.", ""]
@@ -133,8 +143,10 @@ def write(lib, title, intro, out, extra=""):
     for e in entries:
         if e["section"] != section:
             section = e["section"]
-            text += ["", f"## {(section or 'Matrices, entities, strings and game state')[0].upper() + (section or 'Matrices, entities, strings and game state')[1:]}", "",
-                     "| Opcode | Function | Returns | SCM name | Notes |", "| --- | --- | --- | --- | --- |"]
+            text += ["", f"## {(section or 'Matrices, entities, strings and game state')[0].upper() + (section or 'Matrices, entities, strings and game state')[1:]}", ""]
+            if section in intros:
+                text += [intros[section], ""]
+            text += ["| Opcode | Function | Returns | SCM name | Notes |", "| --- | --- | --- | --- | --- |"]
         text.append(row(e, lib))
     if extra:
         text += ["", open(extra).read().rstrip()]
