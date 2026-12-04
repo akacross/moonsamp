@@ -5,7 +5,8 @@
 
     Copy into moonloader/tests/ and run it from the /sh menu: once you are
     spawned it writes moonloader/logs/cleoplus_check.log and unloads. It
-    draws a red box and two texts top left for 3 s (CLEO+ drawing),
+    draws a red box and two texts top left for 3 s (CLEO+ drawing), puts
+    two blips on the radar for 5 s (CLEO blips),
     makes one object 3 m north of you and deletes it (the script events
     must see both), sets the rain and
     next weather back to what they were, and locks your movement and the
@@ -162,6 +163,19 @@ local function run(cp)
         local target = site + 5 + memory.getint32(site + 1)
         check('drawing hooked the jump to CFont::DrawFonts', target ~= 0x71A210, ('%08X'):format(target))
         value('did a red box and two texts show top left for 3 s? (look)', 'see the screen')
+    end
+
+    -- CLEO blips: a red one 100 m north of you and a translucent green one south, for 5 s
+    do
+        local memory = require 'memory'
+        local a = cp.addCleoBlip(0, px, py + 100, false, 255, 0, 0, 255)
+        local b = cp.addCleoBlip(5, px, py - 100, false, 0, 255, 0, 120)
+        check('addCleoBlip gives two handles', a ~= 0 and b ~= 0 and a ~= b, a, b)
+        check('CLEO blips hooked CRadar::DrawBlips', memory.getuint8(0x58810C) == 0xE9, memory.getuint8(0x58810C))
+        wait(5000)
+        cp.removeCleoBlip(a)
+        cp.removeCleoBlip(b)
+        value('did a red square blip show north and a faint green sprite south on the radar for 5 s? (look)', 'see the radar')
     end
 
     -- cops and seeded random numbers

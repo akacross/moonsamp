@@ -314,6 +314,32 @@ function M.setScriptEventCarWeaponDamage(toggle, fn) return set_event(0x0EDF, to
 -- a handle is -1 when there is none or it is a building; types are 0 none, 1 building, 2 car, 3 char, 4 object
 function M.setScriptEventBulletImpact(toggle, fn) return set_event(0x0EE0, toggle, fn) end
 
+-- CLEO blips: radar and map blips outside the game's list, with any texture and alpha
+
+--[[ The sprite is a radar sprite id, -n for the script's sprite slot n
+(LOAD_SPRITE), or an RwTexture pointer. A blip stays until it is removed or
+the game restarts; the ones a script made go when it ends. Needs moonsamp
+0.13.0. ]]
+local my_blips, blip_guard = {}, nil
+
+-- (rwTextureOrRadarSprite, x, y, short, red, green, blue, alpha): handle, 0 when there are 1000 already
+function M.addCleoBlip(sprite, x, y, short, r, g, b, a)
+    local h = core.call(0x0E2A, 'iffbiiii', 'u', false, sprite, x, y, short, r, g, b, a)
+    if h ~= 0 then
+        my_blips[h] = true
+        blip_guard = blip_guard or ffi.gc(ffi.new('char[1]'), function()
+            for k in pairs(my_blips) do core.call(0x0E2B, 'i', '', false, k) end
+        end)
+    end
+    return h
+end
+
+-- (handle)
+function M.removeCleoBlip(handle)
+    my_blips[handle] = nil
+    return core.call(0x0E2B, 'i', '', false, handle)
+end
+
 -- easing and noise: plain math, so computed here, not by an opcode
 
 local pi, sin, cos, sqrt, floor = math.pi, math.sin, math.cos, math.sqrt, math.floor

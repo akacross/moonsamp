@@ -220,6 +220,15 @@ CLEO+ runs an event's label inside the game's call. A Lua callback can't run the
 | [0EDF](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EDF) | `setScriptEventCarWeaponDamage(toggle, fn)` |  | `SET_SCRIPT_EVENT_CAR_WEAPON_DAMAGE` | fn(car, char, weaponType, intensity) for each weapon hit; char is -1 when none |
 | [0EE0](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EE0) | `setScriptEventBulletImpact(toggle, fn)` |  | `SET_SCRIPT_EVENT_BULLET_IMPACT` | fn(owner, victim, weaponType, x, y, z, ownerType, victimType) for each bullet that hits; a handle is -1 when there is none or it is a building; types are 0 none, 1 building, 2 car, 3 char, 4 object |
 
+## CLEO blips: radar and map blips outside the game's list, with any texture and alpha
+
+The sprite is a radar sprite id, -n for the script's sprite slot n (LOAD_SPRITE), or an RwTexture pointer. A blip stays until it is removed or the game restarts; the ones a script made go when it ends. Needs moonsamp 0.13.0.
+
+| Opcode | Function | Returns | SCM name | Notes |
+| --- | --- | --- | --- | --- |
+| [0E2A](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2A) | `addCleoBlip(sprite, x, y, short, r, g, b, a)` | handle | `ADD_CLEO_BLIP` | handle, 0 when there are 1000 already |
+| [0E2B](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2B) | `removeCleoBlip(handle)` |  | `REMOVE_CLEO_BLIP` |  |
+
 ## Easing and noise: plain math, so computed here, not by an opcode
 
 Modes 1-10: quadratic, cubic, quartic, quintic, sinusoidal, exponential, circular, elastic, back, bounce; any other is linear. Ways: 0 in, 1 out, 2 in-out.
@@ -269,7 +278,7 @@ Modes 1-10: quadratic, cubic, quartic, quintic, sinusoidal, exponential, circula
 
 ## Not yet
 
-Coming in later versions: CLEO blips (0E2A, 0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
+Coming in later versions: render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
 models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
 
@@ -304,3 +313,7 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
   a frame; CLEO+ has no limit. What a script queues for an event that
   doesn't come that frame (the radar hidden, the menu open) is dropped, not
   drawn later. 0D7D also drops queued sprites with the texture it frees.
+- CLEO blips are at most 1000; CLEO+ has no limit. A Lua script's blips go
+  when the script ends; a CLEO script's stay until removed or the game
+  restarts, as in CLEO+. A radar sprite id past the stock 63 draws without
+  a texture instead of reading past the sprite list.

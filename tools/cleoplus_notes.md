@@ -35,7 +35,7 @@
 
 ## Not yet
 
-Coming in later versions: CLEO blips (0E2A, 0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
+Coming in later versions: render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
 models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
 
@@ -70,3 +70,7 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
   a frame; CLEO+ has no limit. What a script queues for an event that
   doesn't come that frame (the radar hidden, the menu open) is dropped, not
   drawn later. 0D7D also drops queued sprites with the texture it frees.
+- CLEO blips are at most 1000; CLEO+ has no limit. A Lua script's blips go
+  when the script ends; a CLEO script's stay until removed or the game
+  restarts, as in CLEO+. A radar sprite id past the stock 63 draws without
+  a texture instead of reading past the sprite list.

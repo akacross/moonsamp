@@ -55,6 +55,12 @@ cp.drawStringExt('hi', 3, 1, 2, 3, 4, true, 1, true, 1, 640, false, 1, 2, 3, 4, 
 check(last.op == 0x0E63 and #last.types == 27 and last.types:sub(1, 1) == 's' and last.input[27] == 12,
       'drawStringExt: a string and 26 more')
 
+give = { 0x8000F000 - 4294967296 }
+local blip = cp.addCleoBlip(3, 10, 20, true, 255, 0, 0, 255)
+check(last.op == 0x0E2A and last.types == 'iffiiiii' and blip == 0x8000F000, 'addCleoBlip: the handle unsigned')
+cp.removeCleoBlip(blip)
+check(last.op == 0x0E2B and last.input[1] == 0x8000F000 - 4294967296, 'removeCleoBlip passes it back')
+
 cp.getModelByName('infernus')
 check(last.op == 0x0E9C and last.types == 's', 'getModelByName takes a string')
 
@@ -66,7 +72,7 @@ for name, f in pairs(cp) do
     if type(f) == 'function' and name:find('^setScriptEvent') then evcount = evcount + 1
     elseif type(f) == 'function' and not plain[name] and not name:find('^_') then count = count + 1 end
 end
-check(count == 142, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
+check(count == 144, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
 check(evcount == 10, ('ten script events (%d)'):format(evcount))
 
 local ends = true

@@ -704,6 +704,61 @@ __declspec(dllexport) int run(void)
         *(void **)0xC97B24 = keep_engine;
         *(int32_t *)0xC17044 = keep_w, *(int32_t *)0xC17048 = keep_h;
     }
+
+    /* ---- CLEO blips: 0E2A, 0E2B ---- */
+    {
+        static void *engine[64];
+        void *keep_engine = *(void **)0xC97B24, *keep_sprite = *(void **)0xA94B68, *keep_player;
+        uint8_t *site = (uint8_t *)0x58810C, *stub;
+        uint32_t h1, h2, h3;
+        void (*draw)(void);
+        int k;
+        check(memcmp(site, "\xC7\x44\x24\x64\0\0\0\0", 8) == 0, "CRadar::DrawBlips starts its loop at 0058810C");
+        for (k = 0; k < 64; k++)
+            engine[k] = (void *)rw_any;
+        engine[0x20 / 4] = (void *)rw_state;
+        engine[0x30 / 4] = (void *)rw_im2d;
+        *(void **)0xC97B24 = engine;
+        keep_player = *(void **)0xB7CD98;
+        *(void **)0xB7CD98 = PED;                       /* DisplayThisBlip asks the player's area */
+        memset(in, 0, sizeof in);
+        in[0] = 3, in[1] = fi(100), in[2] = fi(-200), in[3] = 0, in[4] = 255, in[5] = 0, in[6] = 0, in[7] = 200;
+        op(0x0E2A, "iffiiiii", 1);
+        h1 = (uint32_t)out[0];
+        check(h1 != 0 && site[0] == 0xE9, "0E2A: a handle, and the blip loop goes through moonsamp");
+        stub = site + 5 + *(int32_t *)(site + 1);
+        check(stub[0] == 0x60 && stub[2] == 0xE8 && memcmp(stub + 9, "\xC7\x44\x24\x64\0\0\0\0", 8) == 0
+              && stub + 22 + *(int32_t *)(stub + 18) == (uint8_t *)0x588114,
+              "the stub draws, then does the mov it replaced and goes back");
+        *(void **)0xA94B68 = (void *)0x7000;
+        in[0] = -1;
+        op(0x0E2A, "iffiiiii", 1);
+        h2 = (uint32_t)out[0];
+        check(h2 && *(void **)(uintptr_t)h2 == (void *)0x7000, "-1: the texture of script sprite slot 1");
+        in[0] = 0x123456;
+        op(0x0E2A, "iffiiiii", 1);
+        h3 = (uint32_t)out[0];
+        check(h3 && *(void **)(uintptr_t)h3 == (void *)0x123456, "past 0x10000: a texture pointer");
+        in[0] = (int32_t)h2;
+        op(0x0E2B, "i", 0);
+        in[0] = (int32_t)h3;
+        op(0x0E2B, "i", 0);
+        draw = (void (*)(void))(void *)(stub + 7 + *(int32_t *)(stub + 3));
+        num_prims = 0;
+        draw();
+        check(num_prims == 1 && prims[0].prim == 5 && prims[0].n == 4, "one blip left after 0E2B, drawn as a sprite");
+        in[0] = (int32_t)h1;
+        op(0x0E2B, "i", 0);
+        op(0x0E2B, "i", 0);
+        in[0] = 0x1234;
+        op(0x0E2B, "i", 0);
+        num_prims = 0;
+        draw();
+        check(num_prims == 0, "none after removing it; a stale or bad handle is ignored");
+        *(void **)0xA94B68 = keep_sprite;
+        *(void **)0xC97B24 = keep_engine;
+        *(void **)0xB7CD98 = keep_player;
+    }
     printf("\n%d passed, %d failed\n", passed, failed);
     return failed != 0;
 }

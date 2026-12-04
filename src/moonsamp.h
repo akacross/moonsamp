@@ -160,6 +160,11 @@ int8_t __stdcall cleodraw_0E63(Script *s);
 void cleodraw_tick(void);
 void cleodraw_forget(void *texture);  /* drops queued sprites drawn with it */
 
+/* cleoblip.c: CLEO+'s CLEO blips */
+int8_t __stdcall cleoblip_0E2A(Script *s);
+int8_t __stdcall cleoblip_0E2B(Script *s);
+void cleoblip_clear(void);
+
 /* cleo5.c */
 void cleo5_install(void);
 void cleo5_tick(void);

@@ -1580,6 +1580,7 @@ static void __cdecl on_restart(void)
     save_slot = -1;
     pad_lock[0] = pad_lock[1] = 0;
     cam_lock = 0;
+    cleoblip_clear();
     ((VoidFn)(uintptr_t)old_restart)();
 }
 
@@ -2076,7 +2077,7 @@ void cleoplus_install(void)
         { 0x0E05, op_0E05 }, { 0x0E06, op_0E06 }, { 0x0E07, op_0E07 }, { 0x0E08, op_0E08 },
         { 0x0E09, op_0E09 }, { 0x0E0A, op_0E0A }, { 0x0E0B, op_0E0B }, { 0x0E0C, op_0E0C },
         { 0x0E0D, op_0E0D }, { 0x0E0F, op_0E0F }, { 0x0E1D, op_0E1D }, { 0x0E1E, cleodraw_0E1E }, { 0x0E23, op_0E23 },
-        { 0x0E24, op_0E24 }, { 0x0E25, op_0E25 }, { 0x0E26, op_0E26 }, { 0x0E2C, op_0E2C }, { 0x0E2D, op_0E2D }, { 0x0E32, op_0E32 },
+        { 0x0E24, op_0E24 }, { 0x0E25, op_0E25 }, { 0x0E26, op_0E26 }, { 0x0E2A, cleoblip_0E2A }, { 0x0E2B, cleoblip_0E2B }, { 0x0E2C, op_0E2C }, { 0x0E2D, op_0E2D }, { 0x0E32, op_0E32 },
         { 0x0E33, op_0E33 }, { 0x0E34, op_0E34 }, { 0x0E38, op_0E38 }, { 0x0E39, op_0E39 },
         { 0x0E3E, op_0E3E }, { 0x0E42, op_0E42 }, { 0x0E43, op_0E43 }, { 0x0E44, op_0E44 },
         { 0x0E46, op_0E46 }, { 0x0E47, op_0E47 }, { 0x0E48, op_0E48 }, { 0x0E49, op_0E49 },

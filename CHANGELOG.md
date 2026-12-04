@@ -13,6 +13,8 @@
   `drawTexturePlus`, `drawString` and `drawStringExt` draw a sprite or text
   once at one of CLEO+'s eleven draw events (before or after the HUD, the
   radar, the blips and the rest).
+- CLEO+'s CLEO blips: `addCleoBlip` and `removeCleoBlip` put a blip with
+  any texture and alpha on the radar and map, outside the game's blip list.
 
 **Fixed**
 
