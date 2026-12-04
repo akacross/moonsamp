@@ -24,8 +24,9 @@ What it has:
   [docs/newopcodes.md](docs/newopcodes.md).
 - **CLEO+'s opcodes** (JuniorDjjr's plugin) that MoonLoader, Lua and the
   libs above do not already have: cars, chars, objects, weather, pickups,
-  input, weapon infos, models, the camera, AI flags, damage, easing and
-  noise. `moonloader/lib/cleoplus.lua`,
+  input, weapon infos, models, the camera, AI flags, damage, script events,
+  drawing, CLEO blips, render objects, easing and noise.
+  `moonloader/lib/cleoplus.lua`,
   every function, what is left out and what is still to come in
   [docs/cleoplus.md](docs/cleoplus.md).
 

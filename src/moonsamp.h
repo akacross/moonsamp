@@ -165,6 +165,19 @@ int8_t __stdcall cleoblip_0E2A(Script *s);
 int8_t __stdcall cleoblip_0E2B(Script *s);
 void cleoblip_clear(void);
 
+/* cleorender.c: CLEO+'s render objects */
+int8_t __stdcall cleorender_0E2E(Script *s);
+int8_t __stdcall cleorender_0E2F(Script *s);
+int8_t __stdcall cleorender_0E30(Script *s);
+int8_t __stdcall cleorender_0E31(Script *s);
+int8_t __stdcall cleorender_0E35(Script *s);
+int8_t __stdcall cleorender_0E36(Script *s);
+int8_t __stdcall cleorender_0E37(Script *s);
+int8_t __stdcall cleorender_0E3A(Script *s);
+int8_t __stdcall cleorender_0F03(Script *s);
+void cleorender_tick(void);
+void cleorender_clear(void);
+
 /* cleo5.c */
 void cleo5_install(void);
 void cleo5_tick(void);

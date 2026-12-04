@@ -229,6 +229,22 @@ The sprite is a radar sprite id, -n for the script's sprite slot n (LOAD_SPRITE)
 | [0E2A](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2A) | `addCleoBlip(sprite, x, y, short, r, g, b, a)` | handle | `ADD_CLEO_BLIP` | handle, 0 when there are 1000 already |
 | [0E2B](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2B) | `removeCleoBlip(handle)` |  | `REMOVE_CLEO_BLIP` |  |
 
+## Render objects: a model drawn on a char's bone or on an object
+
+The model must be loaded (`requestModel`, `loadAllModelsNow`); with it or the owner missing the handle is 0. A render object goes when its owner does, when it is deleted, when the game restarts, or when the script that made it ends. The special-model ones (0F02, 0F04) come with the special models. Needs moonsamp 0.13.0.
+
+| Opcode | Function | Returns | SCM name | Notes |
+| --- | --- | --- | --- | --- |
+| [0E2E](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2E) | `createRenderObjectToCharBone(char, model, bone, x, y, z, rx, ry, rz)` | handle | `CREATE_RENDER_OBJECT_TO_CHAR_BONE` |  |
+| [0F03](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0F03) | `createRenderObjectToObject(object, model, x, y, z, rx, ry, rz)` | handle | `CREATE_RENDER_OBJECT_TO_OBJECT` |  |
+| [0E2F](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2F) | `deleteRenderObject(handle)` |  | `DELETE_RENDER_OBJECT` |  |
+| [0E30](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E30) | `setRenderObjectAutoHide(handle, dead, weapon, car)` |  | `SET_RENDER_OBJECT_AUTO_HIDE` | hidden while the owner is dead, holds a weapon or is in a car |
+| [0E31](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E31) | `setRenderObjectVisible(handle, visible)` |  | `SET_RENDER_OBJECT_VISIBLE` |  |
+| [0E35](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E35) | `setRenderObjectPosition(handle, x, y, z)` |  | `SET_RENDER_OBJECT_POSITION` | the offset from the bone or object |
+| [0E36](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E36) | `setRenderObjectRotation(handle, x, y, z)` |  | `SET_RENDER_OBJECT_ROTATION` | degrees about X, Y and Z |
+| [0E37](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E37) | `setRenderObjectScale(handle, x, y, z)` |  | `SET_RENDER_OBJECT_SCALE` |  |
+| [0E3A](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E3A) | `setRenderObjectDistortion(handle, a, b, c, d)` |  | `SET_RENDER_OBJECT_DISTORTION` | CLEO+ writes them to the matrix's at.x, at.z, pos.x and pos.y |
+
 ## Easing and noise: plain math, so computed here, not by an opcode
 
 Modes 1-10: quadratic, cubic, quartic, quintic, sinusoidal, exponential, circular, elastic, back, bounce; any other is linear. Ways: 0 in, 1 out, 2 in-out.
@@ -278,8 +294,8 @@ Modes 1-10: quadratic, cubic, quartic, quintic, sinusoidal, exponential, circula
 
 ## Not yet
 
-Coming in later versions: render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
-models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
+Coming in later versions: special models and characters (0E9A, 0E9B,
+0F00, 0F01, 0F05) with the render objects made from them (0F02, 0F04), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
 
 ## How some differ from CLEO+
@@ -317,3 +333,12 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
   when the script ends; a CLEO script's stay until removed or the game
   restarts, as in CLEO+. A radar sprite id past the stock 63 draws without
   a texture instead of reading past the sprite list.
+- Render objects are at most 1024; CLEO+ has no limit. Their handles are
+  a slot and a count, not pointers, so a handle kept after its render
+  object went (its owner deleted, or 0E2F) reaches nothing. CLEO+ frees a
+  render object as its owner is destroyed; here it goes on the next frame,
+  and none is drawn on a newer entity in the owner's slot. A Lua script's go
+  when the script ends, and all go when the game restarts. Deleting one lets
+  go of its model, which CLEO+ never does. A bone the model lacks draws
+  nothing instead of reading before the bone matrices. 0E3A writes the same
+  four matrix fields CLEO+ does (at.x, at.z, pos.x, pos.y).

@@ -1581,6 +1581,7 @@ static void __cdecl on_restart(void)
     pad_lock[0] = pad_lock[1] = 0;
     cam_lock = 0;
     cleoblip_clear();
+    cleorender_clear();
     ((VoidFn)(uintptr_t)old_restart)();
 }
 
@@ -2068,6 +2069,7 @@ void cleoplus_tick(void)
             buttons_last[pad][id] = GetPadState(&probe, pad, id);
     locks_tick();
     events_poll();
+    cleorender_tick();
 }
 
 void cleoplus_install(void)
@@ -2077,8 +2079,9 @@ void cleoplus_install(void)
         { 0x0E05, op_0E05 }, { 0x0E06, op_0E06 }, { 0x0E07, op_0E07 }, { 0x0E08, op_0E08 },
         { 0x0E09, op_0E09 }, { 0x0E0A, op_0E0A }, { 0x0E0B, op_0E0B }, { 0x0E0C, op_0E0C },
         { 0x0E0D, op_0E0D }, { 0x0E0F, op_0E0F }, { 0x0E1D, op_0E1D }, { 0x0E1E, cleodraw_0E1E }, { 0x0E23, op_0E23 },
-        { 0x0E24, op_0E24 }, { 0x0E25, op_0E25 }, { 0x0E26, op_0E26 }, { 0x0E2A, cleoblip_0E2A }, { 0x0E2B, cleoblip_0E2B }, { 0x0E2C, op_0E2C }, { 0x0E2D, op_0E2D }, { 0x0E32, op_0E32 },
-        { 0x0E33, op_0E33 }, { 0x0E34, op_0E34 }, { 0x0E38, op_0E38 }, { 0x0E39, op_0E39 },
+        { 0x0E24, op_0E24 }, { 0x0E25, op_0E25 }, { 0x0E26, op_0E26 }, { 0x0E2A, cleoblip_0E2A }, { 0x0E2B, cleoblip_0E2B }, { 0x0E2C, op_0E2C }, { 0x0E2D, op_0E2D },
+        { 0x0E2E, cleorender_0E2E }, { 0x0E2F, cleorender_0E2F }, { 0x0E30, cleorender_0E30 }, { 0x0E31, cleorender_0E31 }, { 0x0E32, op_0E32 },
+        { 0x0E33, op_0E33 }, { 0x0E34, op_0E34 }, { 0x0E35, cleorender_0E35 }, { 0x0E36, cleorender_0E36 }, { 0x0E37, cleorender_0E37 }, { 0x0E38, op_0E38 }, { 0x0E39, op_0E39 }, { 0x0E3A, cleorender_0E3A },
         { 0x0E3E, op_0E3E }, { 0x0E42, op_0E42 }, { 0x0E43, op_0E43 }, { 0x0E44, op_0E44 },
         { 0x0E46, op_0E46 }, { 0x0E47, op_0E47 }, { 0x0E48, op_0E48 }, { 0x0E49, op_0E49 },
         { 0x0E4A, op_0E4A }, { 0x0E4B, op_0E4B }, { 0x0E4C, op_0E4C }, { 0x0E59, op_0E59 },
@@ -2102,7 +2105,7 @@ void cleoplus_install(void)
         { 0x0ECC, op_0ECC }, { 0x0ECD, op_0ECD }, { 0x0ECE, op_0ECE }, { 0x0ECF, op_0ECF }, { 0x0ED9, op_0ED9 },
         { 0x0EE1, op_0EE1 }, { 0x0EEE, op_0EEE }, { 0x0EEF, op_0EEF }, { 0x0EF5, op_0EF5 }, { 0x0EF6, op_0EF6 },
         { 0x0EF8, op_0EF8 }, { 0x0EF9, op_0EF9 }, { 0x0EFA, op_0EFA }, { 0x0EFB, op_0EFB },
-        { 0x0EFC, op_0EFC }, { 0x0EFD, op_0EFD }, { 0x0EFF, op_0EFF }, { 0x0F0D, op_0F0D },
+        { 0x0EFC, op_0EFC }, { 0x0EFD, op_0EFD }, { 0x0EFF, op_0EFF }, { 0x0F03, cleorender_0F03 }, { 0x0F0D, op_0F0D },
         { 0x0F0E, op_0F0E }, { 0x0F0F, op_0F0F }, { 0x0F10, op_0F10 }, { 0x0F11, op_0F11 },
         { 0x0F12, op_0F12 }, { 0x0F13, op_0F13 }, { 0x0F14, op_0F14 }, { 0x0F15, op_0F15 },
         { 0x0F16, op_0F16 }, { 0x0F17, op_0F17 },

@@ -6,7 +6,8 @@
     Copy into moonloader/tests/ and run it from the /sh menu: once you are
     spawned it writes moonloader/logs/cleoplus_check.log and unloads. It
     draws a red box and two texts top left for 3 s (CLEO+ drawing), puts
-    two blips on the radar for 5 s (CLEO blips),
+    two blips on the radar for 5 s (CLEO blips), a money bag on your head
+    and over a bin for 5 s (render objects),
     makes one object 3 m north of you and deletes it (the script events
     must see both), sets the rain and
     next weather back to what they were, and locks your movement and the
@@ -176,6 +177,33 @@ local function run(cp)
         cp.removeCleoBlip(a)
         cp.removeCleoBlip(b)
         value('did a red square blip show north and a faint green sprite south on the radar for 5 s? (look)', 'see the radar')
+    end
+
+    -- render objects: a money bag on your head and one over a bin 3 m north of you, for 5 s
+    do
+        local memory = require 'memory'
+        local function target(site) return site + 5 + memory.getint32(site + 1) end
+        requestModel(1550)
+        loadAllModelsNow()
+        local bin = cp.createObjectNoSave(1337, px, py + 3, pz, true, true)
+        local a = cp.createRenderObjectToCharBone(PLAYER_PED, 1550, 5, 0.1, 0, 0, 0, 0, 0)
+        local b = bin and bin ~= -1 and cp.createRenderObjectToObject(bin, 1550, 0, 0, 1.5, 0, 0, 45) or 0
+        check('createRenderObjectToCharBone / ToObject give two handles', a ~= 0 and b ~= 0 and a ~= b, a, b)
+        check('render objects hooked CPed::Render and CEntity::Render',
+            target(0x5E77FC) ~= 0x534310 and target(0x5E780A) ~= 0x534310 and target(0x5343B2) ~= 0x5342B0,
+            ('%08X %08X %08X'):format(target(0x5E77FC), target(0x5E780A), target(0x5343B2)))
+        check('a render object on no object: 0', cp.createRenderObjectToObject(0x7FFFFF, 1550, 0, 0, 0, 0, 0, 0) == 0)
+        wait(3000)
+        cp.setRenderObjectScale(a, 2, 2, 2)
+        wait(2000)
+        if bin and bin ~= -1 then deleteObject(bin) end
+        wait(100)
+        cp.deleteRenderObject(b)
+        cp.deleteRenderObject(a)
+        cp.deleteRenderObject(a)
+        markModelAsNoLongerNeeded(1550)
+        check('the bin gone, then deleting its render object and one twice: still running', true)
+        value('did a money bag sit on your head (twice the size after 3 s) and float over a bin for 5 s? (look)', 'see the screen')
     end
 
     -- cops and seeded random numbers

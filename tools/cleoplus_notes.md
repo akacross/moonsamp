@@ -35,8 +35,8 @@
 
 ## Not yet
 
-Coming in later versions: render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
-models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
+Coming in later versions: special models and characters (0E9A, 0E9B,
+0F00, 0F01, 0F05) with the render objects made from them (0F02, 0F04), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
 
 ## How some differ from CLEO+
@@ -74,3 +74,12 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
   when the script ends; a CLEO script's stay until removed or the game
   restarts, as in CLEO+. A radar sprite id past the stock 63 draws without
   a texture instead of reading past the sprite list.
+- Render objects are at most 1024; CLEO+ has no limit. Their handles are
+  a slot and a count, not pointers, so a handle kept after its render
+  object went (its owner deleted, or 0E2F) reaches nothing. CLEO+ frees a
+  render object as its owner is destroyed; here it goes on the next frame,
+  and none is drawn on a newer entity in the owner's slot. A Lua script's go
+  when the script ends, and all go when the game restarts. Deleting one lets
+  go of its model, which CLEO+ never does. A bone the model lacks draws
+  nothing instead of reading before the bone matrices. 0E3A writes the same
+  four matrix fields CLEO+ does (at.x, at.z, pos.x, pos.y).

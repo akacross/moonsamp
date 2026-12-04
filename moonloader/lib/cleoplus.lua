@@ -340,6 +340,47 @@ function M.removeCleoBlip(handle)
     return core.call(0x0E2B, 'i', '', false, handle)
 end
 
+-- render objects: a model drawn on a char's bone or on an object
+
+--[[ The model must be loaded (`requestModel`, `loadAllModelsNow`); with
+it or the owner missing the handle is 0. A render object goes when its owner does, when it is deleted, when the game restarts,
+or when the script that made it ends. The special-model ones (0F02, 0F04)
+come with the special models. Needs moonsamp 0.13.0. ]]
+local my_objects, object_guard = {}, nil
+
+local function keep(h)
+    if h ~= 0 then
+        my_objects[h] = true
+        object_guard = object_guard or ffi.gc(ffi.new('char[1]'), function()
+            for k in pairs(my_objects) do core.call(0x0E2F, 'i', '', false, k) end
+        end)
+    end
+    return h
+end
+
+-- (char, model, bone, x, y, z, rx, ry, rz): handle
+function M.createRenderObjectToCharBone(char, model, bone, x, y, z, rx, ry, rz)
+    return keep(core.call(0x0E2E, 'iiiffffff', 'i', false, char, model, bone, x, y, z, rx, ry, rz))
+end
+
+-- (object, model, x, y, z, rx, ry, rz): handle
+function M.createRenderObjectToObject(object, model, x, y, z, rx, ry, rz)
+    return keep(core.call(0x0F03, 'iiffffff', 'i', false, object, model, x, y, z, rx, ry, rz))
+end
+
+-- (handle)
+function M.deleteRenderObject(handle)
+    my_objects[handle] = nil
+    return core.call(0x0E2F, 'i', '', false, handle)
+end
+
+def('setRenderObjectAutoHide',               0x0E30, 'ibbb', '')           -- (handle, dead, weapon, car): hidden while the owner is dead, holds a weapon or is in a car
+def('setRenderObjectVisible',                0x0E31, 'ib', '')             -- (handle, visible)
+def('setRenderObjectPosition',               0x0E35, 'ifff', '')           -- (handle, x, y, z): the offset from the bone or object
+def('setRenderObjectRotation',               0x0E36, 'ifff', '')           -- (handle, x, y, z): degrees about X, Y and Z
+def('setRenderObjectScale',                  0x0E37, 'ifff', '')           -- (handle, x, y, z)
+def('setRenderObjectDistortion',             0x0E3A, 'iffff', '')          -- (handle, a, b, c, d): CLEO+ writes them to the matrix's at.x, at.z, pos.x and pos.y
+
 -- easing and noise: plain math, so computed here, not by an opcode
 
 local pi, sin, cos, sqrt, floor = math.pi, math.sin, math.cos, math.sqrt, math.floor

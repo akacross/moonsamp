@@ -86,6 +86,66 @@ static void __cdecl fake_print(float x, float y, const char *text)
     num_printed++;
 }
 
+/* Stand-ins for the RenderWare and model calls the render objects make. */
+#define TC __attribute__((thiscall))
+static float frames[4][20], clump_frame[20], bone_mats[3][16], rotate_angle[8], scale_by[3];
+static uint8_t fake_atomic[0x60], fake_clump[0x40], fake_hier[0x20], fake_atomic_mi[0x40], fake_empty_mi[0x40], fake_clump_mi[0x40];
+static void *atomic_frame, *updated, *rotate_axis[8], *rendered_entity, *effects_entity;
+static int num_frames, num_rendered, num_rotates, num_scales, num_clumps, refs, instances;
+static int frame_destroys, atomic_destroys, clump_destroys;
+static void *__cdecl rw_frame_create(void) { return frames[num_frames++ & 3]; }
+static int __cdecl rw_count_frame_destroy(void *f) { (void)f; frame_destroys++; return 1; }
+static void *__cdecl rw_frame_update(void *f) { updated = f; return f; }
+static void *__cdecl rw_frame_rotate(void *f, void *axis, float angle, int how)
+{
+    (void)how;
+    if (num_rotates < 8) { rotate_axis[num_rotates] = axis; rotate_angle[num_rotates] = angle; }
+    num_rotates++;
+    return f;
+}
+static void *__cdecl rw_frame_scale(void *f, const float *v, int how) { (void)how; memcpy(scale_by, v, 12); num_scales++; return f; }
+static void *__cdecl rw_transform(float *o, const float *p, int n, const float *m)
+{
+    float x = p[0], y = p[1], z = p[2];
+    (void)n;
+    o[0] = x * m[0] + y * m[4] + z * m[8] + m[12];
+    o[1] = x * m[1] + y * m[5] + z * m[9] + m[13];
+    o[2] = x * m[2] + y * m[6] + z * m[10] + m[14];
+    return o;
+}
+static void *__cdecl atomic_render(void *a) { num_rendered++; return a; }
+static void *__cdecl rw_atomic_clone(void *a) { (void)a; AT(fake_atomic, 0x48, void *) = (void *)atomic_render; return fake_atomic; }
+static int __cdecl rw_count_atomic_destroy(void *a) { (void)a; atomic_destroys++; return 1; }
+static void *__cdecl rw_atomic_set_frame(void *a, void *f) { atomic_frame = f; return a; }
+static int __cdecl rw_count_clump_destroy(void *c) { (void)c; clump_destroys++; return 1; }
+static void *__cdecl rw_clump_render(void *c) { num_clumps++; return c; }
+static void *__cdecl rw_hierarchy(void *c) { (void)c; return fake_hier; }
+static int __cdecl rw_bone_index(void *h, int id) { (void)h; return id == 2 ? 1 : id == 9 ? 7 : -1; }
+static void TC mi_add_ref(void *mi) { (void)mi; refs++; }
+static void TC mi_remove_ref(void *mi) { (void)mi; refs--; }
+static void TC entity_render(void *e) { rendered_entity = e; }
+static void TC entity_effects(void *e) { effects_entity = e; }
+static int TC rw_type_atomic(void *mi) { (void)mi; return 1; }
+static int TC rw_type_clump(void *mi) { (void)mi; return 2; }
+static void *TC clump_instance(void *mi) { (void)mi; instances++; return fake_clump; }
+static void *atomic_mi_vt[12] = { [9] = (void *)rw_type_atomic };
+static void *clump_mi_vt[12] = { [9] = (void *)rw_type_clump, [11] = (void *)clump_instance };
+
+static void write_code(uint32_t at, const void *bytes, size_t n)
+{
+    DWORD old;
+    VirtualProtect((void *)(uintptr_t)at, n, PAGE_EXECUTE_READWRITE, &old);
+    memcpy((void *)(uintptr_t)at, bytes, n);
+    VirtualProtect((void *)(uintptr_t)at, n, old, &old);
+}
+
+static void jump_to(uint32_t at, void *fn)
+{
+    uint8_t j[5] = { 0xE9 };
+    *(int32_t *)(j + 1) = (int32_t)((uint8_t *)fn - (uint8_t *)(uintptr_t)(at + 5));
+    write_code(at, j, 5);
+}
+
 __declspec(dllexport) int run(void)
 {
     HMODULE m;
@@ -758,6 +818,170 @@ __declspec(dllexport) int run(void)
         *(void **)0xA94B68 = keep_sprite;
         *(void **)0xC97B24 = keep_engine;
         *(void **)0xB7CD98 = keep_player;
+    }
+    /* ---- render objects: 0E2E, 0E2F, 0E30, 0E31, 0E35-0E37, 0E3A, 0F03 ---- */
+    {
+        static const uint32_t fakes[] = { 0x7F0410, 0x7F05A0, 0x7F0910, 0x7F1010, 0x7F0ED0, 0x7EDD90, 0x749E60,
+                                          0x749DC0, 0x74BF20, 0x74A310, 0x749B20, 0x734A40, 0x7C51A0, 0x4C4BA0,
+                                          0x4C4BB0, 0x534310, 0x5342B0 };
+        void *fns[] = { (void *)rw_frame_create, (void *)rw_count_frame_destroy, (void *)rw_frame_update, (void *)rw_frame_rotate,
+                        (void *)rw_frame_scale, (void *)rw_transform, (void *)rw_atomic_clone, (void *)rw_count_atomic_destroy,
+                        (void *)rw_atomic_set_frame, (void *)rw_count_clump_destroy, (void *)rw_clump_render, (void *)rw_hierarchy,
+                        (void *)rw_bone_index, (void *)mi_add_ref, (void *)mi_remove_ref, (void *)entity_render, (void *)entity_effects };
+        uint8_t saved[sizeof fakes / sizeof fakes[0]][5];
+        uint8_t **infos = *(uint8_t ***)0x403DA7, *keep_infos[3];
+        uint8_t *ped_stub, *ped_stub2, *obj_stub, *tramp, keep_ped_flag = ped_flags[1], keep_obj_flag = obj_flags[1];
+        static float obj_matrix[18];
+        typedef void (TC *EntityFn)(void *);
+        void (*tick)(void) = NULL;
+        int32_t h1, h2, h3, h4;
+        size_t k;
+        check(call_target(0x5E77FC) == 0x534310 && call_target(0x5E780A) == 0x534310 && call_target(0x5343B2) == 0x5342B0,
+              "CPed::Render calls CEntity::Render at 005E77FC and 005E780A; it calls its effects at 005343B2");
+        for (k = 0; k < sizeof fakes / sizeof fakes[0]; k++) {
+            memcpy(saved[k], (void *)(uintptr_t)fakes[k], 5);
+            jump_to(fakes[k], fns[k]);
+        }
+        keep_infos[0] = infos[1337], keep_infos[1] = infos[1338], keep_infos[2] = infos[1339];
+        infos[1337] = fake_atomic_mi, infos[1338] = fake_empty_mi, infos[1339] = fake_clump_mi;
+        AT(fake_atomic_mi, 0, void *) = atomic_mi_vt, AT(fake_atomic_mi, 0x1C, void *) = fake_atomic;
+        AT(fake_empty_mi, 0, void *) = atomic_mi_vt;
+        AT(fake_clump_mi, 0, void *) = clump_mi_vt, AT(fake_clump_mi, 0x1C, void *) = fake_clump;
+        AT(fake_clump, 4, void *) = clump_frame;
+        ped_flags[1] = 0x01, obj_flags[1] = 0x03;
+        PED[0x1C] |= 0x80;
+        AT(PED, 0x18, void *) = fake_clump;
+        AT(PED, 0x540, float) = 100;
+        PED[0x718] = 0;
+        PED[0x46D] &= ~1;
+        memset(bone_mats, 0, sizeof bone_mats);
+        bone_mats[1][0] = bone_mats[1][5] = bone_mats[1][10] = 1;
+        bone_mats[1][12] = 10, bone_mats[1][13] = 20, bone_mats[1][14] = 30;
+        AT(fake_hier, 4, int32_t) = 3, AT(fake_hier, 8, void *) = bone_mats;
+
+        memset(in, 0, sizeof in);
+        in[0] = PED_H, in[1] = 1337, in[2] = 2, in[3] = fi(1), in[8] = fi(90);
+        op(0x0E2E, "iiiffffff", 1);
+        h1 = out[0];
+        check(h1 != 0 && refs == 1 && atomic_frame == frames[0], "0E2E: a handle; the atomic is cloned onto a frame and its model held");
+        check(call_target(0x5E77FC) != 0x534310 && call_target(0x5E780A) != 0x534310 && call_target(0x5343B2) != 0x5342B0,
+              "and the three calls go through moonsamp");
+        ped_stub = (uint8_t *)(uintptr_t)call_target(0x5E77FC);
+        ped_stub2 = (uint8_t *)(uintptr_t)call_target(0x5E780A);
+        obj_stub = (uint8_t *)(uintptr_t)call_target(0x5343B2);
+        in[0] = 0x7F01;
+        op(0x0E2E, "iiiffffff", 1);
+        check(out[0] == 0, "0E2E of a bad char: 0");
+        in[0] = PED_H, in[1] = 1338;
+        op(0x0E2E, "iiiffffff", 1);
+        check(out[0] == 0, "0E2E of a model not loaded: 0");
+        in[1] = 1400;
+        op(0x0E2E, "iiiffffff", 1);
+        check(out[0] == 0 && refs == 1, "0E2E of a model with no info: 0, nothing held");
+
+        num_rendered = num_rotates = num_scales = 0;
+        rendered_entity = NULL;
+        ((EntityFn)(void *)ped_stub)(PED);
+        check(rendered_entity == PED && num_rendered == 1, "the ped is drawn, then its render object");
+        check(close_to(frames[0][4 + 12], 11) && close_to(frames[0][4 + 13], 20) && close_to(frames[0][4 + 14], 30)
+              && close_to(frames[0][4], 1), "on the bone's matrix, moved by the offset");
+        check(num_rotates == 3 && rotate_axis[0] == (void *)0x8D2E00 && rotate_axis[2] == (void *)0x8D2E18
+              && close_to(rotate_angle[2], 90) && num_scales == 0 && updated == frames[0],
+              "turned about X, Y and Z (90 about Z), not scaled, the frame updated");
+        in[0] = h1, in[1] = 0, in[2] = 1, in[3] = 0;
+        op(0x0E30, "iiii", 0);
+        PED[0x718] = 3;
+        num_rendered = 0;
+        ((EntityFn)(void *)ped_stub2)(PED);
+        check(num_rendered == 0, "0E30 weapon: hidden while the ped holds a weapon");
+        PED[0x718] = 0;
+        in[0] = h1, in[1] = 0;
+        op(0x0E31, "ii", 0);
+        ((EntityFn)(void *)ped_stub2)(PED);
+        check(num_rendered == 0, "0E31 off: not drawn");
+        in[1] = 1;
+        op(0x0E31, "ii", 0);
+        in[0] = h1, in[1] = fi(2), in[2] = fi(2), in[3] = fi(2);
+        op(0x0E37, "ifff", 0);
+        in[1] = fi(0), in[2] = fi(0), in[3] = fi(0);
+        op(0x0E36, "ifff", 0);
+        in[1] = fi(0), in[2] = fi(1), in[3] = fi(0);
+        op(0x0E35, "ifff", 0);
+        in[1] = 0, in[2] = 0, in[3] = fi(5), in[4] = 0;
+        op(0x0E3A, "iffff", 0);
+        num_rotates = num_scales = 0;
+        ((EntityFn)(void *)ped_stub2)(PED);
+        check(num_rendered == 1 && num_rotates == 0 && num_scales == 1 && close_to(scale_by[0], 2),
+              "0E36 to zero: no turn; 0E37: scaled by 2");
+        check(close_to(frames[0][4 + 12], 5) && close_to(frames[0][4 + 13], 21),
+              "0E35 moves the offset; 0E3A's third value replaces pos.x, as in CLEO+");
+        in[0] = PED_H, in[1] = 1337, in[2] = 9;
+        memset(in + 3, 0, 6 * 4);
+        op(0x0E2E, "iiiffffff", 1);
+        h2 = out[0];
+        num_rendered = 0;
+        ((EntityFn)(void *)ped_stub2)(PED);
+        check(h2 && num_rendered == 1, "a bone past the hierarchy's nodes: not drawn, the others still are");
+
+        memset(obj_matrix, 0, sizeof obj_matrix);
+        obj_matrix[0] = obj_matrix[5] = obj_matrix[10] = 1;
+        obj_matrix[12] = 100, obj_matrix[13] = 200, obj_matrix[14] = 300;
+        AT(OBJ, 0x14, void *) = obj_matrix;
+        OBJ[0x36] = 4;
+        AT(OBJ, 0x154, float) = 1000;
+        memset(in, 0, sizeof in);
+        in[0] = OBJ_H, in[1] = 1339, in[4] = fi(2);
+        op(0x0F03, "iiffffff", 1);
+        h3 = out[0];
+        check(h3 && refs == 3 && instances == 1, "0F03: a handle; the clump model gives an instance");
+        num_clumps = 0, effects_entity = NULL;
+        ((EntityFn)(void *)obj_stub)(OBJ);
+        check(num_clumps == 1 && effects_entity == OBJ && close_to(clump_frame[4 + 14], 302) && close_to(clump_frame[4 + 12], 100),
+              "drawn on the object's matrix, on the clump's own frame, then the object's effects");
+        num_clumps = 0;
+        ((EntityFn)(void *)obj_stub)(PED);
+        check(num_clumps == 0 && num_rendered == 1, "the effects hook draws nothing on a ped");
+        in[0] = h3, in[1] = 1, in[2] = 0, in[3] = 0;
+        op(0x0E30, "iiii", 0);
+        AT(OBJ, 0x154, float) = 0;
+        ((EntityFn)(void *)obj_stub)(OBJ);
+        check(num_clumps == 0, "0E30 dead: hidden on a broken object");
+
+        in[0] = h2;
+        op(0x0E2F, "i", 0);
+        check(refs == 2 && atomic_destroys == 1 && frame_destroys == 1, "0E2F frees the atomic and its frame, lets go of the model");
+        op(0x0E2F, "i", 0);
+        check(atomic_destroys == 1, "a second 0E2F of it does nothing");
+        in[0] = PED_H, in[1] = 1337, in[2] = 2;
+        op(0x0E2E, "iiiffffff", 1);
+        h4 = out[0];
+        check(h4 && h4 != h2 && (h4 & 0xFFFF) == (h2 & 0xFFFF), "its slot is reused under a new handle");
+        in[0] = h2, in[1] = 0;
+        op(0x0E31, "ii", 0);
+        num_rendered = 0;
+        ((EntityFn)(void *)ped_stub2)(PED);
+        check(num_rendered == 2, "the old handle no longer reaches it");
+
+        tramp = *(uint8_t *)0x561931 == 0xE9 ? (uint8_t *)(uintptr_t)(0x561936 + *(int32_t *)0x561932) : NULL;
+        if (tramp && tramp[2] == 0xE8)
+            tick = (void (*)(void))(void *)(tramp + 7 + *(int32_t *)(tramp + 3));
+        check(tick != NULL, "the CTimer::Update trampoline calls the tick");
+        if (tick) {
+            ped_flags[1] = 0x02;
+            tick();
+            check(refs == 1 && atomic_destroys == 3 && clump_destroys == 0, "the ped gone: the next frame frees its two");
+            num_rendered = 0;
+            ((EntityFn)(void *)ped_stub2)(PED);
+            check(num_rendered == 0, "and nothing is drawn on the ped now in its slot");
+            obj_flags[1] = 0x04;
+            tick();
+            check(refs == 0 && clump_destroys == 1, "the object gone: its clump is freed");
+        }
+
+        for (k = 0; k < sizeof fakes / sizeof fakes[0]; k++)
+            write_code(fakes[k], saved[k], 5);
+        infos[1337] = keep_infos[0], infos[1338] = keep_infos[1], infos[1339] = keep_infos[2];
+        ped_flags[1] = keep_ped_flag, obj_flags[1] = keep_obj_flag;
     }
     printf("\n%d passed, %d failed\n", passed, failed);
     return failed != 0;

@@ -61,6 +61,20 @@ check(last.op == 0x0E2A and last.types == 'iffiiiii' and blip == 0x8000F000, 'ad
 cp.removeCleoBlip(blip)
 check(last.op == 0x0E2B and last.input[1] == 0x8000F000 - 4294967296, 'removeCleoBlip passes it back')
 
+give = { 0x10003 }
+local ro = cp.createRenderObjectToCharBone(1, 1337, 5, 0, 0.1, 0, 0, 90, 0)
+check(last.op == 0x0E2E and last.types == 'iiiffffff' and last.input[3] == 5 and last.input[8] == fbits(90) and ro == 0x10003,
+      'createRenderObjectToCharBone: char, model, bone, offset, rotation; a handle')
+cp.setRenderObjectAutoHide(ro, true, false, true)
+check(last.op == 0x0E30 and last.types == 'iiii' and last.input[2] == 1 and last.input[3] == 0, 'setRenderObjectAutoHide: three flags')
+cp.setRenderObjectDistortion(ro, 1, 2, 3, 4)
+check(last.op == 0x0E3A and last.types == 'iffff' and last.input[5] == fbits(4), 'setRenderObjectDistortion: four floats')
+give = { 0x20004 }
+local ro2 = cp.createRenderObjectToObject(9, 1337, 0, 0, 1, 0, 0, 0)
+check(last.op == 0x0F03 and last.types == 'iiffffff' and ro2 == 0x20004, 'createRenderObjectToObject: no bone')
+cp.deleteRenderObject(ro)
+check(last.op == 0x0E2F and last.input[1] == 0x10003, 'deleteRenderObject')
+
 cp.getModelByName('infernus')
 check(last.op == 0x0E9C and last.types == 's', 'getModelByName takes a string')
 
@@ -72,7 +86,7 @@ for name, f in pairs(cp) do
     if type(f) == 'function' and name:find('^setScriptEvent') then evcount = evcount + 1
     elseif type(f) == 'function' and not plain[name] and not name:find('^_') then count = count + 1 end
 end
-check(count == 144, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
+check(count == 153, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
 check(evcount == 10, ('ten script events (%d)'):format(evcount))
 
 local ends = true

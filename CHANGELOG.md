@@ -15,6 +15,10 @@
   radar, the blips and the rest).
 - CLEO+'s CLEO blips: `addCleoBlip` and `removeCleoBlip` put a blip with
   any texture and alpha on the radar and map, outside the game's blip list.
+- CLEO+'s render objects: `createRenderObjectToCharBone` and
+  `createRenderObjectToObject` draw a model on a char's bone or on an
+  object, with its offset, rotation, scale and auto-hide set by the
+  `setRenderObject*` functions. One goes when its owner does.
 
 **Fixed**
 
