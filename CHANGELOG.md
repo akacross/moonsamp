@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.1
+
+**Fixed**
+
+- Pressing Alt+Enter twice under DXVK crashed the game with a stack
+  overflow, as did switching a launcher's display between borderless and
+  fullscreen. DXVK hooks the game window's procedure in fullscreen and can't
+  take its hook out from under the procedures added after it, so back in
+  fullscreen its old hook sends every message round the chain again.
+  moonsamp's procedure now sees a message come back and passes it on to the
+  game's own procedure, once.
+
 ## 0.12.0
 
 **Added**

@@ -86,10 +86,37 @@ static int cursor_calls, input_enabling;
 static void THISCALL s_cursor(void *g, int mode, int hide) { (void)hide; cursor_calls++; AT(g, L->game_cursor, int) = mode; }
 static void THISCALL s_process_input(void *g) { (void)g; input_enabling++; }
 static LPARAM game_keys[256];           /* last key message lParam per key, negated for up */
+/* DXVK's window hook: a stub that forwards through its map, here one slot;
+ * with nothing there (unhooked under a later subclass) it ends the chain. */
+#define RING_MSG (WM_USER + 7)
+static WNDPROC below, stub_orig;
+static int samp_hits, class_hits, stub_depth;
+static LRESULT CALLBACK dxvk_stub(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    LRESULT r;
+    if (!stub_orig)
+        return DefWindowProcA(w, m, wp, lp);
+    if (++stub_depth > 50) {            /* the ring unbroken: stop here, not in a stack overflow */
+        stub_depth--;
+        return 0;
+    }
+    r = CallWindowProcA(stub_orig, w, m, wp, lp);
+    stub_depth--;
+    return r;
+}
+static LRESULT CALLBACK class_proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    class_hits += m == RING_MSG;
+    return DefWindowProcA(w, m, wp, lp);
+}
+
 static LRESULT CALLBACK game_wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
 {
     if ((m == WM_KEYDOWN || m == WM_KEYUP) && wp < 256)
         game_keys[wp] = m == WM_KEYDOWN ? lp : -lp;
+    samp_hits += m == RING_MSG;
+    if (below)
+        return CallWindowProcA(below, w, m, wp, lp);
     return DefWindowProcA(w, m, wp, lp);
 }
 
@@ -229,7 +256,7 @@ static int iat_slots(HMODULE m, void *target)
 
 static int log_has(const char *needle)
 {
-    static char buf[1 << 16];
+    static char buf[1 << 20];
     FILE *f = fopen("moonsamp.log", "rb");
     size_t got = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
     if (f) fclose(f);
@@ -666,6 +693,22 @@ __declspec(dllexport) int run(void)
     begin(); put_int(dlg); put_int(0); op(0x0B86);
     check(frame("overlay_off.bmp", 20, 20) == (CLEAR & 0xFFFFFF) || frame("overlay_off.bmp", 20, 20) == CLEAR,
           "nothing visible: the frame is the game's own");
+
+    /* ---- DXVK's hook in the chain twice (Alt+Enter twice, 2026-12-04) ---- */
+    SetClassLongA(hwnd, GCL_WNDPROC, (LONG)class_proc);
+    below = dxvk_stub;                  /* windowed: DXVK's stub left under SA-MP's procedure */
+    SendMessageA(hwnd, RING_MSG, 1, 2);
+    check(samp_hits == 1 && class_hits == 0, "a stub left behind ends the chain (DXVK sends to DefWindowProc)");
+    stub_orig = (WNDPROC)SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)dxvk_stub);    /* fullscreen: hooked again */
+    SendMessageA(hwnd, RING_MSG, 3, 4);
+    check(stub_depth == 0 && samp_hits == 2, "hooked again on top: the message comes round once, not until the stack runs out");
+    check(class_hits == 1, "and then reaches the window class's procedure");
+    check(log_has("came round the window procedures"), "moonsamp logs the ring");
+    SendMessageA(hwnd, WM_KEYDOWN, 'S', 0x001F0001);
+    check(game_keys['S'] == 0x001F0001, "keys still reach SA-MP's procedure");
+    SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)stub_orig);
+    below = NULL;
+    SetClassLongA(hwnd, GCL_WNDPROC, (LONG)DefWindowProcA);
 
     printf("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

@@ -538,7 +538,42 @@ static void release_keys(HWND w)
         }
 }
 
-static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp);
+
+/* DXVK hooks the window procedure in fullscreen and can unhook only while its
+ * hook is on top. Going windowed under later subclasses (SA-MP's Alt+Enter, a
+ * launcher's borderless switch), its stub stays in the chain; back in
+ * fullscreen it hooks again, and the old stub then calls the top of the
+ * chain, which comes round to here and overflows the stack. A message that
+ * comes back while this procedure still has it goes on to the window class's
+ * procedure (the game's), where the old stub would have sent it. */
+#define RING_DEPTH 16
+static struct { HWND w; UINT msg; WPARAM wp; LPARAM lp; } inside[RING_DEPTH];
+static int depth, ring_logged;
+
+static int came_round(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    int i;
+    for (i = 0; i < depth && i < RING_DEPTH; i++)
+        if (inside[i].w == w && inside[i].msg == msg && inside[i].wp == wp && inside[i].lp == lp)
+            return 1;
+    return 0;
+}
+
+static LRESULT past_ring(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    WNDPROC p = (WNDPROC)GetClassLongA(w, GCL_WNDPROC);
+    if (!ring_logged) {
+        ring_logged = 1;
+        ms_log("overlay: message %04X came round the window procedures again (DXVK's hook is in the chain twice);"
+               " it goes to the class procedure %08lX", msg, (DWORD)p);
+    }
+    if (!p || p == wndproc)
+        return DefWindowProcA(w, msg, wp, lp);
+    return CallWindowProcA(p, w, msg, wp, lp);
+}
+
+static LRESULT input(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     int key = msg >= WM_KEYFIRST && msg <= WM_KEYLAST;
     if (console_input(msg, wp, lp) || dxut_input(msg, wp, lp)) {
@@ -553,6 +588,23 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         held[wp] = 0;
     }
     return CallWindowProcA(orig_wndproc, w, msg, wp, lp);
+}
+
+static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    LRESULT r;
+    if (came_round(w, msg, wp, lp))
+        return past_ring(w, msg, wp, lp);
+    if (depth < RING_DEPTH) {
+        inside[depth].w = w;
+        inside[depth].msg = msg;
+        inside[depth].wp = wp;
+        inside[depth].lp = lp;
+    }
+    depth++;
+    r = input(w, msg, wp, lp);
+    depth--;
+    return r;
 }
 
 /* SA-MP subclasses the game window once it is up; moonsamp's goes over
