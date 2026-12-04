@@ -193,6 +193,22 @@ Opcodes link to their page in [Sanny Builder's library](https://library.sannybui
 | [0EBC](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EBC) | `generateRandomIntInRangeWithSeed(seed, min, max)` | randomInteger | `GENERATE_RANDOM_INT_IN_RANGE_WITH_SEED` |  |
 | [0EBD](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EBD) | `generateRandomFloatInRangeWithSeed(seed, min, max)` | randomFloat | `GENERATE_RANDOM_FLOAT_IN_RANGE_WITH_SEED` |  |
 
+## Script events: callbacks, run from this script's own thread on its next frame
+
+CLEO+ runs an event's label inside the game's call. A Lua callback can't run there, so moonsamp.asi queues the event and the callbacks run from a thread of this script, once a frame. A deleted entity is gone by then: its handle and model come with the event. A create deleted again within the frame is left out. A callback that errors is reported and the rest still run. `toggle` false takes `fn` off again. Needs moonsamp 0.13.0.
+
+| Opcode | Function | Returns | SCM name | Notes |
+| --- | --- | --- | --- | --- |
+| [0ED3](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0ED3) | `setScriptEventCharCreate(toggle, fn)` |  | `SET_SCRIPT_EVENT_CHAR_CREATE` | fn(char, model) for a char that appears |
+| [0ED2](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0ED2) | `setScriptEventCharDelete(toggle, fn)` |  | `SET_SCRIPT_EVENT_CHAR_DELETE` | fn(char, model) for a char that was deleted |
+| [0ED5](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0ED5) | `setScriptEventCarCreate(toggle, fn)` |  | `SET_SCRIPT_EVENT_CAR_CREATE` | fn(car, model) for a car that appears |
+| [0ED4](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0ED4) | `setScriptEventCarDelete(toggle, fn)` |  | `SET_SCRIPT_EVENT_CAR_DELETE` | fn(car, model) for a car that was deleted |
+| [0ED7](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0ED7) | `setScriptEventObjectCreate(toggle, fn)` |  | `SET_SCRIPT_EVENT_OBJECT_CREATE` | fn(object, model) for an object that appears |
+| [0ED6](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0ED6) | `setScriptEventObjectDelete(toggle, fn)` |  | `SET_SCRIPT_EVENT_OBJECT_DELETE` | fn(object, model) for an object that was deleted |
+| [0ED8](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0ED8) | `setScriptEventOnMenu(toggle, fn)` |  | `SET_SCRIPT_EVENT_ON_MENU` | fn(justPaused) when the pause menu opens |
+| [0EDE](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EDE) | `setScriptEventCharDamage(toggle, fn)` |  | `SET_SCRIPT_EVENT_CHAR_DAMAGE` | fn(char, entity, weaponType, bodyPart, intensity) for each hit; entity is a pointer |
+| [0EDF](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EDF) | `setScriptEventCarWeaponDamage(toggle, fn)` |  | `SET_SCRIPT_EVENT_CAR_WEAPON_DAMAGE` | fn(car, char, weaponType, intensity) for each weapon hit; char is -1 when none |
+
 ## Easing and noise: plain math, so computed here, not by an opcode
 
 | Opcode | Function | Returns | SCM name | Notes |
@@ -228,6 +244,8 @@ Opcodes link to their page in [Sanny Builder's library](https://library.sannybui
 | 0E5E `CHANGE_PLAYER_MONEY` | `givePlayerMoney`, `getPlayerMoney` |
 | 0E6B `GET_COLPOINT_LIGHTING` | newopcodes `getColDataLighting` |
 | 0E6F, 0E70 custom scripts from a label, 0ED0 `RETURN_SCRIPT_EVENT`, 0F0A `RETURN_TIMES` | SCM labels; not for Lua |
+| 0ED1 `SET_SCRIPT_EVENT_SAVE_CONFIRMATION` | SA-MP has no saving |
+| 0EDA-0EDD the char, car, object and building process events, 0F0B, 0F0C before and after the game's process | they run inside the game's frame, which a queued callback can't; loop over `getAllChars`, `getAllVehicles` or `getAllObjects` after `wait(0)` |
 | 0E72-0E7E, 0F06-0F09 lists | Lua tables |
 | 0E80, 0E81, 0EC2-0EC6 string buffers | Lua strings |
 | 0E99 `LOAD_ALL_PRIORITY_MODELS_NOW` | `loadAllModelsNow` |
@@ -238,8 +256,7 @@ Opcodes link to their page in [Sanny Builder's library](https://library.sannybui
 
 ## Not yet
 
-Coming in later versions: script events as Lua callbacks (0ED1-0EDF, 0EE0,
-0F0B, 0F0C), the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
+Coming in later versions: the bullet impact event (0EE0), the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
 0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
 models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
@@ -265,3 +282,7 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
   the damage hooks go in the first time a script asks for it.
 - `getCurrentSaveSlot`, `isGameFirstStart` and `getModelNamePointer` hook
   the game at startup, like CLEO+.
+- Script events come a frame late, from the script's own thread. Creates and
+  deletes come from comparing the pools' slots each frame, not from hooks, so
+  an entity made and removed within one frame is never seen. The pause menu
+  event fires once as the menu opens, not every frame it is open.

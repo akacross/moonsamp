@@ -1625,6 +1625,47 @@ static void hooks_install(void)
         ms_log("cleoplus: the model loader's call at 005B624E is not there; model names stay empty");
 }
 
+/* ---- script events ---------------------------------------------------- */
+
+/* CLEO+ runs an event's label inside the game's call (0ED2-0EDF, 0EE0, 0F0B,
+ * 0F0C). A Lua script lives in its own state and can't be run from there, so
+ * events go into this ring and cleoplus.lua drains it from each script's own
+ * thread, once a frame (moonsamp_events). Types are the opcodes that turn
+ * them on; 0 says how many were lost when a script fell a whole ring behind. */
+#define EVENT_RING  4096
+#define EVENT_INTS  7
+#define EV_LOST          0
+#define EV_CHAR_DELETE   0x0ED2
+#define EV_CHAR_CREATE   0x0ED3
+#define EV_CAR_DELETE    0x0ED4
+#define EV_CAR_CREATE    0x0ED5
+#define EV_OBJECT_DELETE 0x0ED6
+#define EV_OBJECT_CREATE 0x0ED7
+#define EV_ON_MENU       0x0ED8
+#define EV_CHAR_DAMAGE   0x0EDE
+#define EV_CAR_DAMAGE    0x0EDF
+
+typedef struct { int32_t type, v[EVENT_INTS]; } Event;
+static Event *events;
+static uint32_t event_seq;          /* the next event's number */
+static uint32_t events_wanted;      /* bit per type, from EV_CHAR_DELETE */
+
+static int event_wanted(int type)
+{
+    return type >= EV_CHAR_DELETE && type <= EV_CAR_DAMAGE && (events_wanted >> (type - EV_CHAR_DELETE) & 1);
+}
+
+static void event_push(int type, int32_t a, int32_t b, int32_t c, int32_t d, int32_t e)
+{
+    Event *ev;
+    if (!events || !event_wanted(type))
+        return;
+    ev = &events[event_seq++ % EVENT_RING];
+    ev->type = type;
+    ev->v[0] = a; ev->v[1] = b; ev->v[2] = c; ev->v[3] = d; ev->v[4] = e;
+    ev->v[5] = ev->v[6] = 0;
+}
+
 /* ---- last-frame damage, damage anims -------------------------------- */
 
 /* Kept per pool slot, keyed by the handle (its low byte changes when the
@@ -1659,6 +1700,9 @@ static void __cdecl record_ped_damage(uint8_t *calc, uint8_t *ped)
     ped_damage[i].part = AT(calc, 8, int32_t);
     ped_damage[i].weapon = AT(calc, 12, int32_t);
     ped_damage[i].frame = FRAME_COUNTER;
+    if (event_wanted(EV_CHAR_DAMAGE))
+        event_push(EV_CHAR_DAMAGE, ped_damage[i].ref, (int32_t)(uintptr_t)ped_damage[i].damager,
+                   ped_damage[i].weapon, ped_damage[i].part, AT(calc, 4, int32_t));
 }
 
 static void __cdecl record_car_damage(uint8_t *veh, void *ped, int32_t type, uint32_t intensity)
@@ -1671,6 +1715,9 @@ static void __cdecl record_car_damage(uint8_t *veh, void *ped, int32_t type, uin
     car_damage[i].type = type;
     memcpy(&car_damage[i].intensity, &intensity, 4);
     car_damage[i].frame = FRAME_COUNTER;
+    if (event_wanted(EV_CAR_DAMAGE))
+        event_push(EV_CAR_DAMAGE, car_damage[i].ref, ped && slot_of(ped, 0xB74490, 0x7C4) >= 0 ? GetPedRef(ped) : -1,
+                   type, (int32_t)intensity, 0);
 }
 
 static uint32_t anim_next;
@@ -1817,6 +1864,117 @@ static void damage_install(void)
     }
 }
 
+/* Creation and deletion: each pool's slot flags against last frame's (bit
+ * 0x80 free, the rest the count that makes the handle). No hook, so nothing
+ * clashes with SA-MP or CLEO+.cleo. A slot freed and filled again since
+ * gives the delete, then the create. Model ids are kept from when a slot was
+ * first seen, for the delete. */
+typedef struct {
+    uint32_t pool_ptr;
+    int slot_size, create, del;
+    int n;                          /* slots watched, 0 until the pool exists */
+    uint8_t *seen;
+    int16_t *model;
+} Watch;
+
+static Watch watches[3] = {
+    { 0xB74490, 0x7C4, EV_CHAR_CREATE, EV_CHAR_DELETE, 0, NULL, NULL },
+    { 0xB74494, 0xA18, EV_CAR_CREATE, EV_CAR_DELETE, 0, NULL, NULL },
+    { 0xB7449C, 0x19C, EV_OBJECT_CREATE, EV_OBJECT_DELETE, 0, NULL, NULL },
+};
+static int menu_was;
+
+static void watch_poll(Watch *w)
+{
+    uint8_t *pool = *(uint8_t **)(uintptr_t)w->pool_ptr, *objects, *flags;
+    int i, size, first;
+    if (!pool || (!event_wanted(w->create) && !event_wanted(w->del)))
+        return;
+    objects = AT(pool, 0, uint8_t *);
+    flags = AT(pool, 4, uint8_t *);
+    size = AT(pool, 8, int32_t);
+    if (!objects || !flags || size <= 0 || size > 0x10000)
+        return;
+    first = !w->seen;
+    if (first) {
+        w->seen = VirtualAlloc(NULL, size * 3 + 2, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!w->seen)
+            return;
+        w->model = (int16_t *)(w->seen + size + (size & 1));
+        w->n = size;
+    }
+    for (i = 0; i < w->n; i++) {
+        uint8_t f = flags[i], was = w->seen[i];
+        if (!first && f == was)
+            continue;
+        if (!first && !(was & 0x80))
+            event_push(w->del, i << 8 | was, w->model[i], 0, 0, 0);
+        w->seen[i] = f;
+        w->model[i] = f & 0x80 ? -1 : AT(objects + i * w->slot_size, ENT_MODEL, int16_t);
+        if (!first && !(f & 0x80))
+            event_push(w->create, i << 8 | f, w->model[i], 0, 0, 0);
+    }
+}
+
+static void events_poll(void)
+{
+    int i, menu;
+    if (!events)
+        return;
+    for (i = 0; i < 3; i++)
+        watch_poll(&watches[i]);
+    menu = *(uint8_t *)0xBA67A4 != 0;       /* FrontEndMenuManager.m_bMenuActive */
+    if (menu && !menu_was)
+        event_push(EV_ON_MENU, 1, 0, 0, 0, 0);
+    menu_was = menu;
+}
+
+/* Turns an event on for every script (they're never turned off: a script
+ * that stops just stops draining). Returns the number the next event will
+ * have, where the caller's cursor starts; -1 for a type there is none of. */
+__declspec(dllexport) int __cdecl moonsamp_events_want(int type)
+{
+    int i;
+    if (type < EV_CHAR_DELETE || type > EV_CAR_DAMAGE || type == 0x0ED9 || (type > EV_ON_MENU && type < EV_CHAR_DAMAGE))
+        return -1;
+    if (!events && !(events = VirtualAlloc(NULL, EVENT_RING * sizeof *events, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)))
+        return -1;
+    if (type == EV_CHAR_DAMAGE || type == EV_CAR_DAMAGE)
+        damage_install();
+    if (type == EV_ON_MENU && !event_wanted(type))
+        menu_was = *(uint8_t *)0xBA67A4 != 0;
+    events_wanted |= 1u << (type - EV_CHAR_DELETE);
+    for (i = 0; i < 3; i++)             /* both, so a create deleted again can be left out */
+        if (type == watches[i].create || type == watches[i].del) {
+            events_wanted |= 1u << (watches[i].create - EV_CHAR_DELETE) | 1u << (watches[i].del - EV_CHAR_DELETE);
+            watch_poll(&watches[i]);    /* the first look only learns what is there */
+        }
+    return (int)event_seq;
+}
+
+/* Copies the events numbered from *cursor on into out, EVENT_INTS + 1 ints
+ * each (the type first), at most max of them, and moves *cursor past them.
+ * A script a whole ring behind gets an EV_LOST event with the count first. */
+__declspec(dllexport) int __cdecl moonsamp_events(uint32_t *cursor, int32_t *out, int max)
+{
+    int n = 0;
+    uint32_t at = *cursor;
+    events_poll();
+    if (event_seq - at > EVENT_RING) {
+        if (max <= 0)
+            return 0;
+        memset(out, 0, (EVENT_INTS + 1) * sizeof *out);
+        out[1] = (int32_t)(event_seq - EVENT_RING - at);
+        out += EVENT_INTS + 1;
+        n++;
+        at = event_seq - EVENT_RING;
+    }
+    for (; at != event_seq && n < max; at++, n++, out += EVENT_INTS + 1)
+        memcpy(out, &events[at % EVENT_RING], sizeof(Event));
+    *cursor = at;
+    return n;
+}
+
 /* ---------------------------------------------------------------------- */
 
 void cleoplus_tick(void)
@@ -1827,6 +1985,7 @@ void cleoplus_tick(void)
         for (id = 0; id < 20; id++)
             buttons_last[pad][id] = GetPadState(&probe, pad, id);
     locks_tick();
+    events_poll();
 }
 
 void cleoplus_install(void)

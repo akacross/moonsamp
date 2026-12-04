@@ -489,6 +489,65 @@ __declspec(dllexport) int run(void)
     check(*(uint8_t *)0x4B5AF9 == 0xE9 && *(uint8_t *)0x6D804F == 0xE9 && *(uint8_t *)0x4B4029 == 0xE9,
           "0EB5 hooked the damage code on first use");
 
+    /* ---- script events, drained as cleoplus.lua does ---- */
+    {
+        typedef int (__cdecl *WantFn)(int);
+        typedef int (__cdecl *EventsFn)(uint32_t *, int32_t *, int);
+        WantFn want = (WantFn)(void *)GetProcAddress(m, "moonsamp_events_want");
+        EventsFn drain = (EventsFn)(void *)GetProcAddress(m, "moonsamp_events");
+        static int32_t ev[8 * 16];
+        uint32_t cur, menu_cur, other;
+        int n, i, lost;
+        int16_t model1 = AT(PED, 0x22, int16_t);
+        check(want && drain, "it exports moonsamp_events_want and moonsamp_events");
+        if (want && drain) {
+            check(want(0x0ED9) == -1 && want(0x0EDA) == -1 && want(0x0ED1) == -1,
+                  "no event for 0ED9, the process events or the save confirmation");
+            cur = (uint32_t)want(0x0ED3);
+            check(drain(&cur, ev, 16) == 0, "char create on: the peds already there are no events");
+            ped_flags[0] = 0x05; AT(peds, 0x22, int16_t) = 105;
+            n = drain(&cur, ev, 16);
+            check(n == 1 && ev[0] == 0x0ED3 && ev[1] == 0x005 && ev[2] == 105, "a ped in a free slot: 0ED3, its handle and model");
+            check(drain(&cur, ev, 16) == 0, "and only once");
+            ped_flags[1] = 0x80;
+            n = drain(&cur, ev, 16);
+            check(n == 1 && ev[0] == 0x0ED2 && ev[1] == PED_H && ev[2] == model1,
+                  "a ped gone: 0ED2 (wanted with 0ED3), the handle it had and its model");
+            ped_flags[1] = 0x02; AT(PED, 0x22, int16_t) = 7;
+            drain(&cur, ev, 16);
+            ped_flags[1] = 0x03;
+            n = drain(&cur, ev, 16);
+            check(n == 2 && ev[0] == 0x0ED2 && ev[1] == 0x102 && ev[8] == 0x0ED3 && ev[9] == 0x103,
+                  "a slot freed and filled between looks: the delete, then the create");
+            check(drain(&cur, ev, 16) == 0 && car_flags[1] == 0x02, "no car events: none asked for");
+
+            menu_cur = (uint32_t)want(0x0ED8);
+            *(uint8_t *)0xBA67A4 = 1;
+            n = drain(&menu_cur, ev, 16);
+            check(n == 1 && ev[0] == 0x0ED8 && ev[1] == 1, "the pause menu opens: 0ED8, just paused");
+            check(drain(&menu_cur, ev, 16) == 0, "once, not every frame it stays open");
+            *(uint8_t *)0xBA67A4 = 0;
+
+            check(want(0x0EDE) >= 0 && *(uint8_t *)0x4B5AF9 == 0xE9, "char damage on: the damage hook is in");
+
+            cur = (uint32_t)want(0x0ED3);
+            other = cur;
+            for (i = 0; i < 2100; i++) {
+                ped_flags[1] = (uint8_t)(1 + i % 100);
+                drain(&other, ev, 16);
+            }
+            n = drain(&cur, ev, 16);
+            lost = n > 0 && ev[0] == 0 ? ev[1] : 0;
+            check(n == 16 && lost == 4200 - 4096 && ev[8] == 0x0ED2,          /* 2100 slot changes, two events each */
+                  "a script a whole ring behind: the count lost first, then the oldest kept");
+            n = 0;
+            while ((i = drain(&cur, ev, 16)) > 0)
+                n += i;
+            check(n == 4096 - 15 && drain(&cur, ev, 16) == 0, "and the rest of the ring after it");
+            ped_flags[1] = 0x01;
+        }
+    }
+
     printf("\n%d passed, %d failed\n", passed, failed);
     return failed != 0;
 }

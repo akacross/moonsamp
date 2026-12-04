@@ -187,6 +187,117 @@ def('setMatrixLookDirection',                0x0F0D, 'iffffff', '')        -- (m
 def('generateRandomIntInRangeWithSeed',      0x0EBC, 'iii', 'i')           -- (seed, min, max): randomInteger
 def('generateRandomFloatInRangeWithSeed',    0x0EBD, 'iff', 'f')           -- (seed, min, max): randomFloat
 
+-- script events: callbacks, run from this script's own thread on its next frame
+
+--[[ CLEO+ runs an event's label inside the game's call. A Lua callback can't
+run there, so moonsamp.asi queues the event and the callbacks run from a
+thread of this script, once a frame. A deleted entity is gone by then: its
+handle and model come with the event. A create deleted again within the
+frame is left out. A callback that errors is reported and the rest still
+run. toggle false takes fn off again. ]]
+local ffi = require 'ffi'
+pcall(ffi.cdef, 'int moonsamp_events_want(int type); int moonsamp_events(uint32_t *cursor, int32_t *out, int max);')
+local events
+do
+    local ok, lib = pcall(ffi.load, 'moonsamp.asi')
+    if ok and pcall(function() return lib.moonsamp_events end) then
+        events = { want = lib.moonsamp_events_want, drain = lib.moonsamp_events }
+    end
+end
+
+local EV_MAX, EV_INTS = 64, 8
+local evbuf, cursor = ffi.new('int32_t[?]', EV_MAX * EV_INTS), ffi.new('uint32_t[1]')
+local evbits = ffi.new('union { float f; int32_t i; }')
+local handlers, since, started = {}, {}, false
+local DELETES = { [0x0ED2] = true, [0x0ED4] = true, [0x0ED6] = true }
+local CREATES = { [0x0ED3] = true, [0x0ED5] = true, [0x0ED7] = true }
+
+local function float(i) evbits.i = i; return tonumber(evbits.f) end
+
+local ARGS = {
+    [0x0ED8] = function(v) return true end,
+    [0x0EDE] = function(v) return v[1], v[2] % 4294967296, v[3], v[4], float(v[5]) end,
+    [0x0EDF] = function(v) return v[1], v[2], v[3], float(v[4]) end,
+}
+local function pool_args(v) return v[1], v[2] end
+
+local function pump()
+    if not events then return end
+    local batch = {}
+    repeat
+        local n = events.drain(cursor, evbuf, EV_MAX)
+        local after = cursor[0]
+        for k = 0, n - 1 do
+            local b, v = k * EV_INTS, {}
+            for j = 1, EV_INTS - 1 do v[j] = evbuf[b + j] end
+            batch[#batch + 1] = { type = evbuf[b], seq = after - (n - k), v = v }
+        end
+    until n < EV_MAX
+    local gone = {}
+    for i = #batch, 1, -1 do
+        local e = batch[i]
+        if DELETES[e.type] then gone[e.type .. ':' .. e.v[1]] = true
+        elseif CREATES[e.type] and gone[(e.type - 1) .. ':' .. e.v[1]] then e.skip = true end
+    end
+    for _, e in ipairs(batch) do
+        local list = handlers[e.type]
+        if e.type == 0 then
+            print(('[cleoplus] %d script events were lost: this script fell behind'):format(e.v[1]))
+        elseif list and #list > 0 and not e.skip and (e.seq - since[e.type]) % 4294967296 < 2147483648 then
+            local args = { (ARGS[e.type] or pool_args)(e.v) }
+            for _, fn in ipairs({ unpack(list) }) do
+                local ok, err = pcall(fn, unpack(args))
+                if not ok then print('[cleoplus] script event callback: ' .. tostring(err)) end
+            end
+        end
+    end
+end
+
+local function set_event(op, toggle, fn)
+    if not events then error('moonsamp.asi has no script events (0.13.0 or newer)', 3) end
+    if type(fn) ~= 'function' then error('a function expected', 3) end
+    local list = handlers[op] or {}
+    handlers[op] = list
+    for i = #list, 1, -1 do if list[i] == fn then table.remove(list, i) end end
+    if not toggle then return end
+    local at = events.want(op)
+    if at < 0 then error(('no script event %04X'):format(op), 3) end
+    if not started then
+        started, cursor[0] = true, at
+        if lua_thread then
+            lua_thread.create(function() while true do wait(0) pump() end end)
+        end
+    end
+    if #list == 0 then since[op] = at % 4294967296 end
+    list[#list + 1] = fn
+end
+
+-- For tests: functions with moonsamp_events_want's and moonsamp_events' signatures, and the pump.
+function M._bindEvents(want, drain)
+    events = want and { want = want, drain = drain } or nil
+    handlers, since, started = {}, {}, false
+end
+M._pumpEvents = pump
+
+-- (toggle, fn): fn(char, model) for a char that appears
+function M.setScriptEventCharCreate(toggle, fn) return set_event(0x0ED3, toggle, fn) end
+-- (toggle, fn): fn(char, model) for a char that was deleted
+function M.setScriptEventCharDelete(toggle, fn) return set_event(0x0ED2, toggle, fn) end
+-- (toggle, fn): fn(car, model) for a car that appears
+function M.setScriptEventCarCreate(toggle, fn) return set_event(0x0ED5, toggle, fn) end
+-- (toggle, fn): fn(car, model) for a car that was deleted
+function M.setScriptEventCarDelete(toggle, fn) return set_event(0x0ED4, toggle, fn) end
+-- (toggle, fn): fn(object, model) for an object that appears
+function M.setScriptEventObjectCreate(toggle, fn) return set_event(0x0ED7, toggle, fn) end
+-- (toggle, fn): fn(object, model) for an object that was deleted
+function M.setScriptEventObjectDelete(toggle, fn) return set_event(0x0ED6, toggle, fn) end
+-- (toggle, fn): fn(justPaused) when the pause menu opens
+function M.setScriptEventOnMenu(toggle, fn) return set_event(0x0ED8, toggle, fn) end
+-- (toggle, fn): fn(char, entity, weaponType, bodyPart, intensity) for each hit; entity is a pointer
+function M.setScriptEventCharDamage(toggle, fn) return set_event(0x0EDE, toggle, fn) end
+-- (toggle, fn): fn(car, char, weaponType, intensity) for each weapon hit; char is -1 when none
+function M.setScriptEventCarWeaponDamage(toggle, fn) return set_event(0x0EDF, toggle, fn) end
+
 -- easing and noise: plain math, so computed here, not by an opcode
 
 local pi, sin, cos, sqrt, floor = math.pi, math.sin, math.cos, math.sqrt, math.floor

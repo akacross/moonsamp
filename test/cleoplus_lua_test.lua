@@ -57,11 +57,13 @@ check(last.op == 0x0E9C and last.types == 's', 'getModelByName takes a string')
 -- easing and noise run here, not through moonsamp_run
 local plain = { ease = true, perlinNoise = true, perlinNoiseFractal = true, perlinNoiseFractal2d = true,
     perlinNoiseFractal3d = true, _bind = true }
-local count = 0
+local count, evcount = 0, 0
 for name, f in pairs(cp) do
-    if type(f) == 'function' and not plain[name] then count = count + 1 end
+    if type(f) == 'function' and name:find('^setScriptEvent') then evcount = evcount + 1
+    elseif type(f) == 'function' and not plain[name] and not name:find('^_') then count = count + 1 end
 end
 check(count == 139, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
+check(evcount == 9, ('nine script events (%d)'):format(evcount))
 
 local ends = true
 for mode = 0, 10 do
@@ -107,6 +109,59 @@ for _, r in ipairs(ref) do
     worst = math.max(worst, math.abs(got - v))
 end
 check(worst < 1e-4, ('noise matches CLEO+ (worst %.1e)'):format(worst))
+
+-- script events: a fake queue behind moonsamp_events_want and moonsamp_events
+do
+    local queue, seq = {}, 100
+    local function push(t, ...) seq = seq + 1; queue[seq] = { t, ... } end
+    local want = ffi.cast('int (*)(int)', function(t)
+        if t == 0x0EDA then return -1 end
+        return seq + 1
+    end)
+    local drain = ffi.cast('int (*)(uint32_t *, int32_t *, int)', function(cur, out, max)
+        local n = 0
+        while cur[0] <= seq and n < max do
+            local e = queue[cur[0]] or { 0 }
+            for j = 0, 7 do out[n * 8 + j] = e[j + 1] or 0 end
+            cur[0], n = cur[0] + 1, n + 1
+        end
+        return n
+    end)
+    cp._bindEvents(want, drain)
+    local got = {}
+    local function rec(name) return function(...) got[#got + 1] = { name, ... } end end
+    local creates = rec('create')
+    push(0x0ED3, 0x105, 7)                              -- before anyone asked: not delivered
+    cp.setScriptEventCharCreate(true, creates)
+    cp.setScriptEventCharDelete(true, rec('delete'))
+    cp.setScriptEventCharDamage(true, rec('damage'))
+    push(0x0ED3, 0x201, 105)
+    push(0x0ED3, 0x302, 106); push(0x0ED2, 0x302, 106)  -- created and deleted within the frame
+    push(0x0ED2, 0x105, 7)
+    push(0x0EDE, 0x201, -0x7FFF0000, 24, 9, fbits(46.5))
+    cp._pumpEvents()
+    check(#got == 4 and got[1][1] == 'create' and got[1][2] == 0x201 and got[1][3] == 105,
+          'a create reaches its callback with the handle and model')
+    check(got[2] and got[2][1] == 'delete' and got[2][2] == 0x302 and got[3][1] == 'delete' and got[3][2] == 0x105,
+          'a create deleted again in the same batch is left out; both deletes come')
+    check(got[4] and got[4][1] == 'damage' and got[4][2] == 0x201 and got[4][3] == 0x80010000 and got[4][4] == 24
+          and got[4][5] == 9 and got[4][6] == 46.5, 'char damage: char, entity pointer, weapon, body part, intensity')
+    got = {}
+    cp._pumpEvents()
+    check(#got == 0, 'each event once')
+    cp.setScriptEventCharCreate(false, creates)
+    push(0x0ED3, 0x401, 1)
+    cp._pumpEvents()
+    check(#got == 0, 'toggle false takes the callback off')
+    cp.setScriptEventCharCreate(true, function() error('boom') end)
+    cp.setScriptEventCharCreate(true, creates)
+    push(0x0ED3, 0x501, 2)
+    cp._pumpEvents()
+    check(#got == 1 and got[1][2] == 0x501, 'a callback that errors does not stop the next')
+    check(not pcall(cp.setScriptEventCharCreate, true, 5), 'a callback must be a function')
+    cp._bindEvents(nil)
+    check(not pcall(cp.setScriptEventOnMenu, true, creates), 'an older moonsamp.asi: an error, not silence')
+end
 
 print(('\n%d passed, %d failed'):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -23,6 +23,8 @@
 | 0E5E `CHANGE_PLAYER_MONEY` | `givePlayerMoney`, `getPlayerMoney` |
 | 0E6B `GET_COLPOINT_LIGHTING` | newopcodes `getColDataLighting` |
 | 0E6F, 0E70 custom scripts from a label, 0ED0 `RETURN_SCRIPT_EVENT`, 0F0A `RETURN_TIMES` | SCM labels; not for Lua |
+| 0ED1 `SET_SCRIPT_EVENT_SAVE_CONFIRMATION` | SA-MP has no saving |
+| 0EDA-0EDD the char, car, object and building process events, 0F0B, 0F0C before and after the game's process | they run inside the game's frame, which a queued callback can't; loop over `getAllChars`, `getAllVehicles` or `getAllObjects` after `wait(0)` |
 | 0E72-0E7E, 0F06-0F09 lists | Lua tables |
 | 0E80, 0E81, 0EC2-0EC6 string buffers | Lua strings |
 | 0E99 `LOAD_ALL_PRIORITY_MODELS_NOW` | `loadAllModelsNow` |
@@ -33,8 +35,7 @@
 
 ## Not yet
 
-Coming in later versions: script events as Lua callbacks (0ED1-0EDF, 0EE0,
-0F0B, 0F0C), the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
+Coming in later versions: the bullet impact event (0EE0), the drawing opcodes (0E1E, 0E62, 0E63), CLEO blips (0E2A,
 0E2B), render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04), special
 models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
 (0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
@@ -60,3 +61,7 @@ models and characters (0E9A, 0E9B, 0F00, 0F01, 0F05), sprite textures
   the damage hooks go in the first time a script asks for it.
 - `getCurrentSaveSlot`, `isGameFirstStart` and `getModelNamePointer` hook
   the game at startup, like CLEO+.
+- Script events come a frame late, from the script's own thread. Creates and
+  deletes come from comparing the pools' slots each frame, not from hooks, so
+  an entity made and removed within one frame is never seen. The pause menu
+  event fires once as the menu opens, not every frame it is open.
