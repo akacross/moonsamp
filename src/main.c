@@ -191,6 +191,7 @@ static void start(HMODULE self)
     draw_install();
     cleo5_install();
     cleoplus_install();
+    script_active = 1;
     if (!samp_install())
         return;
     if (!mark_loaded())

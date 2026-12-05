@@ -128,8 +128,105 @@ static void TC entity_effects(void *e) { effects_entity = e; }
 static int TC rw_type_atomic(void *mi) { (void)mi; return 1; }
 static int TC rw_type_clump(void *mi) { (void)mi; return 2; }
 static void *TC clump_instance(void *mi) { (void)mi; instances++; return fake_clump; }
-static void *atomic_mi_vt[12] = { [9] = (void *)rw_type_atomic };
+static void *atomic_mi_vt[12] = { [4] = (void *)rw_type_atomic, [9] = (void *)rw_type_atomic };
 static void *clump_mi_vt[12] = { [9] = (void *)rw_type_clump, [11] = (void *)clump_instance };
+
+/* Stand-ins for the TXD store, RW streams and streaming the special models use. */
+static uint8_t txd_defs[4 * 0x0C], txd_flags[4] = { 0x80, 0x80, 0x80, 0x80 };
+static struct { void *objects; uint8_t *flags; int size, first_free; } txd_pool = { txd_defs, txd_flags, 4, 0 };
+static char txd_named[32], txd_loaded_from[32], stream_name[32];
+static int txd_loads, txd_current = -1, txd_pushed, txd_removed = -1, streams_closed, requested_id = -1, requested_flags;
+static int col_set, unrequired = -1, removed_model = -1, resources_added, special_reads;
+static char requested_name[32];
+static uint8_t special_clump[0x40], fake_ped_mi[0x44], fake_template_mi[0x44];
+static float special_frame[20];
+static int __cdecl fake_find_txd(const char *name) { return txd_named[0] && !lstrcmpA(name, txd_named) ? 2 : -1; }
+static int __cdecl fake_add_txd(const char *name) { lstrcpynA(txd_named, name, 32); txd_flags[2] = 0x01; return 2; }
+static int __cdecl fake_load_txd(int i, const char *file)
+{
+    lstrcpynA(txd_loaded_from, file, 32);
+    txd_loads++;
+    AT(txd_defs, i * 0x0C, void *) = (void *)0x5000;
+    return 1;
+}
+static void __cdecl fake_txd_add_ref(int i) { AT(txd_defs, i * 0x0C + 4, int16_t)++; }
+static void __cdecl fake_txd_unref(int i) { AT(txd_defs, i * 0x0C + 4, int16_t)--; }
+static void __cdecl fake_remove_txd(int i) { txd_removed = i; AT(txd_defs, i * 0x0C, void *) = NULL; }
+static void __cdecl fake_push_txd(void) { txd_pushed++; }
+static void __cdecl fake_pop_txd(void) { txd_pushed--; txd_current = -1; }
+static void __cdecl fake_set_txd(int i) { txd_current = txd_pushed ? i : -100; }
+static void *__cdecl fake_stream_open(int type, int access, const char *name)
+{
+    lstrcpynA(stream_name, name, 32);
+    return type == 2 && access == 1 && !strstr(name, "missing") ? (void *)0x6000 : NULL;
+}
+static int __cdecl fake_stream_close(void *st, void *d) { (void)st; (void)d; streams_closed++; return 1; }
+static int __cdecl fake_find_chunk(void *st, uint32_t type, void *a, void *b) { (void)st; (void)a; (void)b; return type == 0x10; }
+static void *__cdecl fake_clump_read(void *st)
+{
+    (void)st;
+    special_reads++;
+    AT(special_clump, 4, void *) = special_frame;
+    return txd_current == 2 ? special_clump : NULL;     /* textures bind to the special TXD */
+}
+static void *__cdecl fake_first_atomic(void *c) { (void)c; return (void *)0x7000; }
+static void *__cdecl fake_add_ped(int id) { (*(void ***)0x403DA7)[id] = fake_ped_mi; return fake_ped_mi; }
+static void TC fake_set_col(void *mi, void *col, int owns) { col_set = mi == fake_ped_mi && col == (void *)0x968DF0 && !owns; }
+/* A store of SA-MP's: 319 ped models in its image, and the code that sets it up. */
+static uint8_t samp_store[0x44] __attribute__((aligned(4)));
+static void *samp_store_vt[8];
+static struct __attribute__((packed)) {
+    uint8_t cmp[2]; void *end; uint8_t rep[6]; uint8_t mov[6]; void *base;
+} samp_store_setup __attribute__((used)) = { {0x81, 0xFA}, samp_store + 4 + 319 * 0x44, {0}, {0xC7, 0x05, 0xAD, 0x67, 0x4C, 0x00}, samp_store };
+static void TC samp_store_init(void *mi) { (void)mi; }
+static void __cdecl fake_request_special(int id, const char *name, int flags)
+{
+    requested_id = id, requested_flags = flags;
+    lstrcpynA(requested_name, name, 32);
+}
+static void __cdecl fake_unrequire(int id) { unrequired = id; }
+static void __cdecl fake_remove_model(int id) { removed_model = id; }
+static void TC fake_add_resource(void *rm, int id, int type, void *s) { (void)rm; (void)id; (void)type; (void)s; resources_added++; }
+static int TC rw_type_ped(void *mi) { (void)mi; return 0x5A5A0007; }   /* the game sets al only */
+static void *ped_mi_vt[12] = { [4] = (void *)rw_type_ped };
+static void *TC fake_find_item(void *dir, const char *name, uint32_t *off, uint32_t *size)
+{
+    (void)dir;
+    *off = 1, *size = 1;
+    return lstrcmpiA(name, "wmyst") && lstrcmpiA(name, "sweet") ? NULL : (void *)0x8000;
+}
+
+/* Script sprites, FX and the second player. */
+static float fx_pos[3], fx_vel[3], fx_mult[7], fx_light;
+static void *fx_self;
+static int fx_adds;
+static int __cdecl fake_thing_index(int ref, int type) { return ref == 0x10005 && type == 1 ? 5 : -1; }
+static void TC fake_add_particle(void *self, const float *pos, const float *vel, float t, const float *mult,
+                                 float rotz, float light, float limit, int local)
+{
+    (void)t; (void)rotz; (void)limit; (void)local;
+    fx_self = self, fx_light = light, fx_adds++;
+    memcpy(fx_pos, pos, 12), memcpy(fx_vel, vel, 12), memcpy(fx_mult, mult, 28);
+}
+static void *TC fake_find_fx(void *mgr, const char *name) { (void)mgr; return lstrcmpA(name, "explosion_large") ? NULL : (void *)0x1; }
+
+static uint8_t coop_intel[0x100], coop_tasks[2][0x20];
+static void *coop_alloc, *coop_initial, *coop_secondary, *coop_task0;
+static int coop_cams, coop_restores, coop_flushed, coop_reinit, coop_destroyed, coop_tasks_made;
+static void TC fake_alloc_data(void *d) { coop_alloc = d; }
+static void TC fake_player_initial(void *ped, int group) { (void)group; coop_initial = ped; }
+static void TC fake_clear_target(void *ped) { (void)ped; }
+static int __cdecl fake_block_index(const char *name) { return lstrcmpA(name, "playidles") ? -1 : 42; }
+static void TC fake_coop_cam(void *cam) { (void)cam; coop_cams++; }
+static void TC fake_jump_cut(void *cam) { (void)cam; coop_restores++; }
+static void TC fake_flush(void *in) { coop_flushed = in == coop_intel; }
+static void TC fake_intel_init(void *in, void *ped) { coop_reinit = in == coop_intel && ped == PED; }
+static void *__cdecl fake_task_new(size_t n) { (void)n; return coop_tasks[coop_tasks_made++ & 1]; }
+static void *TC fake_facial(void *t) { return t; }
+static void *TC fake_stand_still(void *t, int time, int looped, int idle, float blend) { (void)time; (void)looped; (void)idle; (void)blend; return t; }
+static void TC fake_set_secondary(void *tm, void *t, int slot) { coop_secondary = tm == coop_intel + 4 && slot == 3 ? t : NULL; }
+static void TC fake_set_task(void *tm, void *t, int slot, int force) { coop_task0 = tm == coop_intel + 4 && slot == 0 && force ? t : NULL; }
+static void TC fake_player_destroy(void *info) { coop_destroyed = info == (void *)0xB7CF28; }
 
 static void write_code(uint32_t at, const void *bytes, size_t n)
 {
@@ -976,6 +1073,285 @@ __declspec(dllexport) int run(void)
             obj_flags[1] = 0x04;
             tick();
             check(refs == 0 && clump_destroys == 1, "the object gone: its clump is freed");
+        }
+
+        /* ---- special models and characters: 0F00, 0F01, 0F05, 0F02, 0F04, 0E9A, 0E9B ---- */
+        {
+            static const uint32_t sfakes[] = { 0x731850, 0x731C80, 0x7320B0, 0x731A00, 0x731A70, 0x731E90, 0x7316A0,
+                                               0x7316B0, 0x7319C0, 0x7ECEF0, 0x7ECE20, 0x7ED2D0, 0x74B420, 0x734820,
+                                               0x4C67A0, 0x4C4BC0, 0x409D10, 0x409C90, 0x4089A0, 0x4704B0, 0x5324A0 };
+            void *sfns[] = { (void *)fake_find_txd, (void *)fake_add_txd, (void *)fake_load_txd, (void *)fake_txd_add_ref,
+                             (void *)fake_txd_unref, (void *)fake_remove_txd, (void *)fake_push_txd, (void *)fake_pop_txd,
+                             (void *)fake_set_txd, (void *)fake_stream_open, (void *)fake_stream_close, (void *)fake_find_chunk,
+                             (void *)fake_clump_read, (void *)fake_first_atomic, (void *)fake_add_ped, (void *)fake_set_col,
+                             (void *)fake_request_special, (void *)fake_unrequire, (void *)fake_remove_model, (void *)fake_add_resource,
+                             (void *)fake_find_item };
+            uint8_t ssaved[sizeof sfakes / sizeof sfakes[0]][5];
+            void *keep_txd_pool = *(void **)0xC8800C, *keep_extra_dir = *(void **)0x8E48D0;
+            uint8_t *keep_290 = infos[290], *keep_1500 = infos[1500];
+            int32_t s1, s2, r1;
+            int destroys0;
+            for (k = 0; k < sizeof sfakes / sizeof sfakes[0]; k++) {
+                memcpy(ssaved[k], (void *)(uintptr_t)sfakes[k], 5);
+                jump_to(sfakes[k], sfns[k]);
+            }
+            *(void **)0xC8800C = &txd_pool;
+            *(void **)0x8E48D0 = (void *)0x9000;
+            ped_flags[1] = 0x01, obj_flags[1] = 0x03;
+
+            memset(in, 0, sizeof in);
+            in[0] = ptr("cleo\\hat"), in[1] = ptr("cleo\\hat");
+            op(0x0F00, "ss", 1);
+            s1 = out[0];
+            check(cond && s1 != 0, "0F00: a handle and true");
+            check(!lstrcmpA(txd_named, "cleo\\hat.txd") && !lstrcmpA(txd_loaded_from, "cleo\\hat.txd") && !lstrcmpA(stream_name, "cleo\\hat.dff"),
+                  "the TXD slot named and loaded with .txd, the DFF opened with .dff");
+            check(AT(txd_defs, 2 * 0x0C + 4, int16_t) == 1 && txd_pushed == 0 && txd_current == -1 && streams_closed == 1,
+                  "the TXD held once; the current TXD pushed, set and popped; the stream closed");
+            in[0] = s1;
+            op(0x0F05, "i", 3);
+            check(out[0] == ptr(special_clump) && out[1] == 0x7000 && out[2] == 2, "0F05: the clump, its first atomic, the TXD slot");
+            in[0] = ptr("cleo\\hat"), in[1] = ptr("cleo\\hat");
+            op(0x0F00, "ss", 1);
+            s2 = out[0];
+            check(cond && s2 && s2 != s1 && txd_loads == 1 && AT(txd_defs, 2 * 0x0C + 4, int16_t) == 2,
+                  "loaded again: a new handle, the TXD shared, not loaded twice");
+            in[0] = ptr("cleo\\missing");
+            op(0x0F00, "ss", 1);
+            check(!cond && out[0] == 0 && AT(txd_defs, 2 * 0x0C + 4, int16_t) == 2 && txd_removed == -1,
+                  "a DFF that isn't there: false, 0, the TXD let go of again");
+
+            memset(in, 0, sizeof in);
+            in[0] = PED_H, in[1] = s1, in[2] = 2, in[5] = fi(0.5f);
+            op(0x0F02, "iiiffffff", 1);
+            r1 = out[0];
+            num_clumps = 0;
+            ((EntityFn)(void *)ped_stub2)(PED);
+            check(r1 && num_clumps == 1 && close_to(special_frame[4 + 14], 30.5f) && close_to(special_frame[4 + 12], 10),
+                  "0F02: the special clump drawn on the bone, on its own frame");
+            in[0] = OBJ_H, in[1] = 0x12345;
+            op(0x0F04, "iiffffff", 1);
+            check(out[0] == 0, "0F04 of a bad special model: 0");
+            destroys0 = clump_destroys;
+            in[0] = s1;
+            op(0x0F01, "i", 0);
+            check(clump_destroys == destroys0, "0F01 while a render object holds it: kept");
+            in[0] = r1;
+            op(0x0E2F, "i", 0);
+            check(clump_destroys == destroys0 + 1 && AT(txd_defs, 2 * 0x0C + 4, int16_t) == 1 && txd_removed == -1,
+                  "the render object gone: the clump freed alone, the shared TXD kept");
+            in[0] = s1;
+            op(0x0F05, "i", 3);
+            check(out[0] == 0 && out[1] == 0 && out[2] == -1, "0F05 of a removed handle: 0, 0, -1");
+            in[0] = s2;
+            op(0x0F01, "i", 0);
+            check(clump_destroys == destroys0 + 2 && txd_removed == 2 && AT(txd_defs, 2 * 0x0C, void *) == NULL,
+                  "the last one removed: the TXD freed");
+
+            AT(fake_template_mi, 0x24, int32_t) = 118;
+            AT(fake_template_mi, 0x30, uint16_t) = 0x1234;
+            AT(fake_template_mi, 0x3E, int16_t) = 77;
+            infos[290] = fake_template_mi, infos[1500] = NULL;
+            AT(fake_ped_mi, 0, void *) = ped_mi_vt;
+            memset(in, 0, sizeof in);
+            in[0] = 1500, in[1] = ptr("claude");
+            op(0x0E9A, "is", 0);
+            check(requested_id == -1 && infos[1500] == NULL,
+                  "0E9A of a name the special models don't have: nothing, no model added (SA-MP's story skins)");
+            in[0] = 1500, in[1] = ptr("wmyst");
+            op(0x0E9A, "is", 0);
+            check(infos[1500] == fake_ped_mi && col_set && AT(fake_ped_mi, 0x28, uint32_t) == 4 && AT(fake_ped_mi, 0x2C, uint32_t) == 41,
+                  "0E9A of a free id: a ped model with the ped collision, civilian, stat 41");
+            in[0] = ptr("sweet");
+            op(0x0E9D, "i", 0);
+            check(cond, "a string passed as a char * reaches a handler that reads only its buffer (0E9D)");
+            check(AT(fake_ped_mi, 0x24, int32_t) == 118 && AT(fake_ped_mi, 0x30, uint16_t) == 0x1234 && AT(fake_ped_mi, 0x3E, int16_t) == 77,
+                  "its anims, cars and voice from model 290");
+            check(requested_id == 1500 && requested_flags == 0x0C && !lstrcmpA(requested_name, "wmyst") && resources_added == 0,
+                  "requested as a special model, kept and mission required; no script resource from Lua");
+            requested_id = -1;
+            in[0] = 1500, in[1] = ptr("sweet");
+            op(0x0E9A, "is", 0);
+            check(requested_id == 1500 && !lstrcmpA(requested_name, "sweet"),
+                  "0E9A of an id that already has a ped model: requested (the model type is a byte in al)");
+            requested_id = -1;
+            in[0] = 1337;
+            op(0x0E9A, "is", 0);
+            check(requested_id == -1, "0E9A of a model that isn't a ped: nothing");
+            {
+                int32_t keep_count = *(int32_t *)0xB478F8;
+                uint8_t keep_fn[5];
+                memcpy(keep_fn, (void *)0x4C67A0, 5);
+                write_code(0x4C67A0, "\xA1\xF8\x78\xB4\x00", 5);     /* the stock AddPedModel's first mov */
+                *(int32_t *)0xB478F8 = 278;
+                in[0] = 1501;
+                op(0x0E9A, "is", 0);
+                check(requested_id == -1 && infos[1501] == NULL, "0E9A with the stock 278 ped models used: nothing");
+                {
+                    uint8_t keep_base[4];
+                    void *keep_slot = *(void **)(0xA9B0C8 + 1502 * 4);
+                    void *base = samp_store;
+                    memcpy(keep_base, (void *)0x4C67AD, 4);
+                    write_code(0x4C67AD, &base, 4);
+                    samp_store_vt[6] = (void *)samp_store_init;
+                    *(void **)samp_store = samp_store_vt;
+                    *(int32_t *)0xB478F8 = 319;
+                    in[0] = 1502;
+                    op(0x0E9A, "is", 0);
+                    check(requested_id == -1, "0E9A with SA-MP's store of 319 full: nothing");
+                    *(int32_t *)0xB478F8 = 0;
+                    op(0x0E9A, "is", 0);
+                    check(requested_id == 1502 && *(void **)(0xA9B0C8 + 1502 * 4) == samp_store && *(int32_t *)0xB478F8 == 1,
+                          "0E9A with room in SA-MP's store: added there (the stock code, the store's base patched)");
+                    requested_id = -1;
+                    base = samp_store + 4;
+                    write_code(0x4C67AD, &base, 4);
+                    in[0] = 1503;
+                    op(0x0E9A, "is", 0);
+                    check(requested_id == -1, "0E9A with a moved store whose size isn't known: nothing");
+                    write_code(0x4C67AD, keep_base, 4);
+                    *(void **)(0xA9B0C8 + 1502 * 4) = keep_slot;
+                }
+                *(int32_t *)0xB478F8 = keep_count;
+                write_code(0x4C67A0, keep_fn, 5);
+            }
+            AT(fake_ped_mi, 8, uint16_t) = 0;
+            in[0] = 1337;
+            op(0x0E9B, "i", 0);
+            check(unrequired == -1 && removed_model == -1, "0E9B of an id never loaded as a special character: nothing");
+            in[0] = 1500;
+            op(0x0E9B, "i", 0);
+            check(unrequired == 1500 && removed_model == 1500, "0E9B: no longer required, and removed with no refs");
+
+            for (k = 0; k < sizeof sfakes / sizeof sfakes[0]; k++)
+                write_code(sfakes[k], ssaved[k], 5);
+            *(void **)0xC8800C = keep_txd_pool;
+            *(void **)0x8E48D0 = keep_extra_dir;
+            infos[290] = keep_290, infos[1500] = keep_1500;
+        }
+
+        /* ---- script sprites (0E3C), FX (0EBF-0EC1), the second player (0EA0-0EA2) ---- */
+        {
+            static const uint32_t cfakes[] = { 0x4839A0, 0x4AA440, 0x4A9360, 0x571880, 0x60CD20, 0x609C80, 0x4D3990,
+                                               0x50C260, 0x50BAB0, 0x601DA0, 0x607140, 0x61A5A0, 0x690D20, 0x62F310,
+                                               0x681B60, 0x681AF0, 0x45B110 };
+            void *cfns[] = { (void *)fake_thing_index, (void *)fake_add_particle, (void *)fake_find_fx, (void *)fake_alloc_data,
+                             (void *)fake_player_initial, (void *)fake_clear_target, (void *)fake_block_index, (void *)fake_coop_cam,
+                             (void *)fake_jump_cut, (void *)fake_flush, (void *)fake_intel_init, (void *)fake_task_new,
+                             (void *)fake_facial, (void *)fake_stand_still, (void *)fake_set_secondary, (void *)fake_set_task,
+                             (void *)fake_player_destroy };
+            uint8_t csaved[sizeof cfakes / sizeof cfakes[0]][5], keep_ped[0x7C4], keep_players[2 * 0x190];
+            void *keep_sprite = ((void **)0xA94B68)[2], *keep_fx = *(void **)(0xA44110 + 5 * 8 + 4);
+            uint8_t keep_separate = *(uint8_t *)0x96A8B3;
+            for (k = 0; k < sizeof cfakes / sizeof cfakes[0]; k++) {
+                memcpy(csaved[k], (void *)(uintptr_t)cfakes[k], 5);
+                jump_to(cfakes[k], cfns[k]);
+            }
+            memcpy(keep_ped, PED, sizeof keep_ped);
+            memcpy(keep_players, (void *)0xB7CD98, sizeof keep_players);
+            ped_flags[1] = 0x01;
+
+            ((void **)0xA94B68)[2] = (void *)0x51234;
+            in[0] = 3;
+            op(0x0E3C, "i", 1);
+            check(out[0] == 0x51234, "0E3C: sprite slot 3's texture");
+            in[0] = 129;
+            op(0x0E3C, "i", 1);
+            check(out[0] == 0, "0E3C: past the 128 slots, 0");
+
+            *(void **)(0xA44110 + 5 * 8 + 4) = (void *)0x61000;
+            in[0] = 0x10005;
+            op(0x0EBF, "i", 1);
+            check(cond && out[0] == 0x61000, "0EBF: the script effect system's FxSystem_c");
+            in[0] = 0x20005;
+            op(0x0EBF, "i", 1);
+            check(!cond && out[0] == 0, "0EBF: a stale handle, false");
+            in[0] = 0x10005;
+            in[1] = fi(1), in[2] = fi(2), in[3] = fi(3), in[4] = fi(0.5f), in[5] = fi(0), in[6] = fi(-1);
+            in[7] = fi(0.25f), in[8] = fi(0.75f), in[9] = fi(1), in[10] = fi(0.5f), in[11] = fi(0), in[12] = fi(0.9f), in[13] = fi(2);
+            op(0x0EC0, "ifffffffffffff", 0);
+            check(fx_adds == 1 && fx_self == (void *)0x61000 && fx_pos[2] == 3 && fx_vel[2] == -1 && fx_light == 0.75f,
+                  "0EC0: a particle at the position with the velocity and brightness");
+            check(fx_mult[0] == 1 && fx_mult[1] == 0.5f && fx_mult[3] == 0.9f && fx_mult[4] == 0.25f && fx_mult[5] == 0 && fx_mult[6] == 2,
+                  "0EC0: FxPrtMult_c is rgba, size, rotation 0, life");
+            in[0] = 0x20005;
+            op(0x0EC0, "ifffffffffffff", 0);
+            check(fx_adds == 1, "0EC0: a stale handle adds nothing");
+            in[0] = ptr("explosion_large");
+            op(0x0EC1, "s", 0);
+            check(cond, "0EC1: a blueprint that exists");
+            in[0] = ptr("nope");
+            op(0x0EC1, "s", 0);
+            check(!cond, "0EC1: one that does not");
+
+            memset((void *)0xB7CD98, 0, 2 * 0x190);
+            *(uint32_t *)PED = 0x86C0A8;
+            *(int32_t *)(PED + 0x598) = 4;
+            *(void **)(PED + 0x47C) = coop_intel;
+            *(uint32_t *)(PED + 0x478) = 0x200001;
+            in[0] = PED_H, in[1] = 1, in[2] = 1;
+            op(0x0EA0, "iii", 0);
+            check(*(uint32_t *)PED == 0x86D168 && *(void **)0xB7CF28 == PED && *(void **)(PED + 0x480) == (void *)0xB7CF2C,
+                  "0EA0: the ped is a CPlayerPed in Players[1], with its player data");
+            check(coop_alloc == (void *)0xB7CF2C && coop_initial == PED && *(int32_t *)0xC0BC10 == 42,
+                  "0EA0: player data allocated, initial state set, playidles block noted");
+            check(*(int32_t *)(PED + 0x598) == 1 && *(uint8_t *)(PED + 0x71A) == 100 && *(float *)(coop_intel + 0xC8) == 30.0f &&
+                  *(uint32_t *)(coop_intel + 0xC4) == 2 && *(uint32_t *)(PED + 0x478) == 1,
+                  "0EA0: player 2's ped type, accuracy 100, decision-maker range, the flag CPlayerPed clears");
+            check(coop_cams == 1 && *(uint8_t *)0x96A8B3 == 1, "0EA0: the cooperative camera and separate cars");
+            in[0] = PED_H, in[1] = 0, in[2] = 0;
+            coop_alloc = NULL;
+            op(0x0EA0, "iii", 0);
+            check(coop_alloc == NULL, "0EA0 while Players[1] has a ped: nothing");
+
+            if (tick) {
+                static uint8_t p0[0x7C4];
+                *(void **)0xB7CD98 = p0;
+                *(float *)(p0 + 4) = 3, *(float *)(PED + 4) = 0;
+                *(void **)(PED + 0x14) = NULL;
+                *(void **)(p0 + 0x58C) = NULL, *(void **)(PED + 0x58C) = NULL;
+                *(uint8_t *)0x96A8B3 = 0;
+                tick();
+                check(*(uint8_t *)0x96A8B3 == 1, "near and on foot: separate cars allowed");
+                *(void **)(p0 + 0x58C) = CAR, *(void **)(PED + 0x58C) = CAR;
+                tick();
+                check(*(uint8_t *)0x96A8B3 == 0, "in the same car: not separate");
+                *(void **)(PED + 0x58C) = NULL;
+                *(uint8_t *)(CAR + 0x484) = 0, *(uint8_t *)(CAR + 0x488) = 3;
+                tick();
+                check(*(uint8_t *)0x96A8B3 == 0, "one in a car with room: not separate");
+                *(uint8_t *)(CAR + 0x484) = 2;
+                tick();
+                check(*(uint8_t *)0x96A8B3 == 1, "one in a full car: separate");
+                *(float *)(p0 + 4) = 10;
+                *(void **)(p0 + 0x58C) = NULL;
+                *(uint8_t *)0x96A8B3 = 0;
+                tick();
+                check(*(uint8_t *)0x96A8B3 == 1, "apart: separate");
+                *(void **)0xB7CD98 = NULL;
+            }
+
+            in[0] = 0;
+            op(0x0EA2, "i", 0);
+            in[0] = 1;
+            op(0x0EA1, "i", 0);
+            check(*(uint32_t *)PED == 0x86C0A8 && *(int32_t *)(PED + 0x598) == 4 && *(void **)0xB7CF28 == NULL &&
+                  *(void **)(PED + 0x480) == NULL, "0EA1: the ped's own vtable and type back, Players[1] empty");
+            check(coop_flushed && coop_reinit && coop_destroyed && coop_secondary == coop_tasks[0] && coop_task0 == coop_tasks[1],
+                  "0EA1: intelligence flushed and rebuilt with facial and stand-still tasks, the player info cleared");
+            check(coop_restores == 1 && *(uint8_t *)0x96A8B3 == 0, "0EA1: the camera restored, separate cars off");
+            *(void **)0xB7CF28 = CAR;
+            coop_restores = 0;
+            op(0x0EA1, "i", 0);
+            check(coop_restores == 0 && *(void **)0xB7CF28 == CAR, "0EA1 leaves a Players[1] ped it didn't make");
+
+            for (k = 0; k < sizeof cfakes / sizeof cfakes[0]; k++)
+                write_code(cfakes[k], csaved[k], 5);
+            memcpy(PED, keep_ped, sizeof keep_ped);
+            memcpy((void *)0xB7CD98, keep_players, sizeof keep_players);
+            ((void **)0xA94B68)[2] = keep_sprite;
+            *(void **)(0xA44110 + 5 * 8 + 4) = keep_fx;
+            *(uint8_t *)0x96A8B3 = keep_separate;
         }
 
         for (k = 0; k < sizeof fakes / sizeof fakes[0]; k++)

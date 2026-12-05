@@ -1,6 +1,6 @@
 # cleoplus.lua
 
-Every function in `moonloader/lib/cleoplus.lua`: CLEO+'s opcodes for MoonLoader scripts, run by moonsamp.asi with or without CLEO. `local cp = require 'cleoplus'`. Only what MoonLoader, Lua, newopcodes.lua and cleo5.lua do not already have is here; the rest is listed at the end with what to use instead.
+Every function in `moonloader/lib/cleoplus.lua`: CLEO+'s opcodes for MoonLoader scripts, run by moonsamp.asi with or without CLEO, or with SAMPFUNCS by CLEO+.cleo. `local cp = require 'cleoplus'`. Only what MoonLoader, Lua, newopcodes.lua and cleo5.lua do not already have is here; the rest is listed at the end with what to use instead.
 
 Opcodes link to their page in [Sanny Builder's library](https://library.sannybuilder.com/#/sa); parameter names follow it. Functions with a condition return it first (`ok`), then their outputs.
 
@@ -125,6 +125,7 @@ Draw events: 0 before drawing, 1 after drawing, 2 before the HUD, 3 after it, 4 
 | [0E1E](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E1E) | `drawTexturePlus(texture, drawEvent, posX, posY, sizeX, sizeY, angle, depth, fixAr, maskVertCount, maskVertArray, red, green, blue, alpha)` |  | `DRAW_TEXTURE_PLUS` |  |
 | [0E62](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E62) | `drawString(text, drawEvent, posX, posY, sizeX, sizeY, fixAr, font)` |  | `DRAW_STRING` |  |
 | [0E63](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E63) | `drawStringExt(text, drawEvent, posX, posY, sizeX, sizeY, fixAr, font, prop, align, wrap, justify, red, green, blue, alpha, edge, shadow, dropRed, dropGreen, dropBlue, dropAlpha, background, backRed, backGreen, backBlue, backAlpha)` |  | `DRAW_STRING_EXT` |  |
+| [0E3C](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E3C) | `getTextureFromSprite(spriteSlot)` | rwTexture | `GET_TEXTURE_FROM_SPRITE` | rwTexture, of a sprite from MoonLoader's loadSprite |
 
 ## Pickups (MoonLoader v.027 has its own: getAllPickups and the rest)
 
@@ -203,6 +204,17 @@ Draw events: 0 before drawing, 1 after drawing, 2 before the HUD, 3 after it, 4 
 | [0EBC](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EBC) | `generateRandomIntInRangeWithSeed(seed, min, max)` | randomInteger | `GENERATE_RANDOM_INT_IN_RANGE_WITH_SEED` |  |
 | [0EBD](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EBD) | `generateRandomFloatInRangeWithSeed(seed, min, max)` | randomFloat | `GENERATE_RANDOM_FLOAT_IN_RANGE_WITH_SEED` |  |
 
+## FX: particles added to a script effect system (MoonLoader's createFxSystem and the rest)
+
+| Opcode | Function | Returns | SCM name | Notes |
+| --- | --- | --- | --- | --- |
+| [0EBF](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EBF) | `getFxSystemPointer(particle)` | address | `GET_FX_SYSTEM_POINTER` |  |
+| [0EC0](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EC0) | `addFxSystemParticle(particle, posX, posY, posZ, velX, velY, velZ, size, brightness, r, g, b, a, lastFactor)` |  | `ADD_FX_SYSTEM_PARTICLE` |  |
+| [0EC1](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EC1) | `isFxSystemAvailableWithName(name)` | ok | `IS_FX_SYSTEM_AVAILABLE_WITH_NAME` |  |
+| [0EA0](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EA0) | `setCharSecondPlayer(char, enableCamera, separateCars)` |  | `SET_CHAR_SECOND_PLAYER` |  |
+| [0EA1](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EA1) | `disableSecondPlayer(restoreCamera)` |  | `DISABLE_SECOND_PLAYER` |  |
+| [0EA2](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0EA2) | `fixTwoPlayersSeparatedCars(fix)` |  | `FIX_TWO_PLAYERS_SEPARATED_CARS` | share a car when near, as CLEO+ does each frame |
+
 ## Script events: callbacks, run from this script's own thread on its next frame
 
 CLEO+ runs an event's label inside the game's call. A Lua callback can't run there, so moonsamp.asi queues the event and the callbacks run from a thread of this script, once a frame. A deleted entity is gone by then: its handle and model come with the event. A create deleted again within the frame is left out. A callback that errors is reported and the rest still run. `toggle` false takes `fn` off again. Needs moonsamp 0.13.0.
@@ -231,12 +243,14 @@ The sprite is a radar sprite id, -n for the script's sprite slot n (LOAD_SPRITE)
 
 ## Render objects: a model drawn on a char's bone or on an object
 
-The model must be loaded (`requestModel`, `loadAllModelsNow`); with it or the owner missing the handle is 0. A render object goes when its owner does, when it is deleted, when the game restarts, or when the script that made it ends. The special-model ones (0F02, 0F04) come with the special models. Needs moonsamp 0.13.0.
+The model must be loaded (`requestModel`, `loadAllModelsNow`); with it or the owner missing the handle is 0. The FromSpecial ones take a special model (`loadSpecialModel`) instead. A render object goes when its owner does, when it is deleted, when the game restarts, or when the script that made it ends. Needs moonsamp 0.13.0.
 
 | Opcode | Function | Returns | SCM name | Notes |
 | --- | --- | --- | --- | --- |
 | [0E2E](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2E) | `createRenderObjectToCharBone(char, model, bone, x, y, z, rx, ry, rz)` | handle | `CREATE_RENDER_OBJECT_TO_CHAR_BONE` |  |
 | [0F03](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0F03) | `createRenderObjectToObject(object, model, x, y, z, rx, ry, rz)` | handle | `CREATE_RENDER_OBJECT_TO_OBJECT` |  |
+| [0F02](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0F02) | `createRenderObjectToCharBoneFromSpecial(char, specialModel, bone, x, y, z, rx, ry, rz)` | handle | `CREATE_RENDER_OBJECT_TO_CHAR_BONE_FROM_SPECIAL` |  |
+| [0F04](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0F04) | `createRenderObjectToObjectFromSpecial(object, specialModel, x, y, z, rx, ry, rz)` | handle | `CREATE_RENDER_OBJECT_TO_OBJECT_FROM_SPECIAL` |  |
 | [0E2F](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E2F) | `deleteRenderObject(handle)` |  | `DELETE_RENDER_OBJECT` |  |
 | [0E30](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E30) | `setRenderObjectAutoHide(handle, dead, weapon, car)` |  | `SET_RENDER_OBJECT_AUTO_HIDE` | hidden while the owner is dead, holds a weapon or is in a car |
 | [0E31](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E31) | `setRenderObjectVisible(handle, visible)` |  | `SET_RENDER_OBJECT_VISIBLE` |  |
@@ -244,6 +258,18 @@ The model must be loaded (`requestModel`, `loadAllModelsNow`); with it or the ow
 | [0E36](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E36) | `setRenderObjectRotation(handle, x, y, z)` |  | `SET_RENDER_OBJECT_ROTATION` | degrees about X, Y and Z |
 | [0E37](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E37) | `setRenderObjectScale(handle, x, y, z)` |  | `SET_RENDER_OBJECT_SCALE` |  |
 | [0E3A](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E3A) | `setRenderObjectDistortion(handle, a, b, c, d)` |  | `SET_RENDER_OBJECT_DISTORTION` | CLEO+ writes them to the matrix's at.x, at.z, pos.x and pos.y |
+
+## Special models and characters: models read from files, not the model list
+
+A special model is a DFF and TXD read from the game folder, named without their extensions, for the FromSpecial render objects. A special character is a ped DFF from the special models in gta3.img loaded into a model id (`loadAllModelsNow` loads it); an id with no model gets one. A script's special models and characters go when it ends. Needs moonsamp 0.13.0.
+
+| Opcode | Function | Returns | SCM name | Notes |
+| --- | --- | --- | --- | --- |
+| [0F00](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0F00) | `loadSpecialModel(dff, txd)` | ok, specialModel | `LOAD_SPECIAL_MODEL` |  |
+| [0F01](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0F01) | `removeSpecialModel(specialModel)` |  | `REMOVE_SPECIAL_MODEL` |  |
+| [0F05](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0F05) | `getSpecialModelData(specialModel)` | clump, atomic, txdIndex | `GET_SPECIAL_MODEL_DATA` | 0, 0, -1 for a bad handle |
+| [0E9A](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E9A) | `loadSpecialCharacterForId(id, name)` |  | `LOAD_SPECIAL_CHARACTER_FOR_ID` |  |
+| [0E9B](https://library.sannybuilder.com/#/sa/script/extensions/CLEO+/0E9B) | `unloadSpecialCharacterFromId(id)` |  | `UNLOAD_SPECIAL_CHARACTER_FROM_ID` |  |
 
 ## Easing and noise: plain math, so computed here, not by an opcode
 
@@ -292,11 +318,12 @@ Modes 1-10: quadratic, cubic, quartic, quintic, sinusoidal, exponential, circula
 | 0EF0 `GET_COORD_FROM_ANGLED_DISTANCE`, 0EF3 `LERP`, 0EF4, 0EF7 `CLAMP_*` | Lua math |
 | 0EFE `GET_LOADED_LIBRARY` | `getModuleHandle` |
 
-## Not yet
+## With SAMPFUNCS
 
-Coming in later versions: special models and characters (0E9A, 0E9B,
-0F00, 0F01, 0F05) with the render objects made from them (0F02, 0F04), sprite textures
-(0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
+moonsamp stays off when SAMPFUNCS.asi is installed. cleoplus.lua then runs
+its opcodes through the game's script interpreter, which reaches CLEO+.cleo's
+handlers. Without CLEO+.cleo every function errors and none runs. The script
+events need moonsamp, and so do the differences below.
 
 ## How some differ from CLEO+
 
@@ -342,3 +369,26 @@ Coming in later versions: special models and characters (0E9A, 0E9B,
   go of its model, which CLEO+ never does. A bone the model lacks draws
   nothing instead of reading before the bone matrices. 0E3A writes the same
   four matrix fields CLEO+ does (at.x, at.z, pos.x, pos.y).
+- Special models are at most 256, with handles like the render objects'.
+  Removing the last one frees its clump, atomics and all: CLEO+ destroys
+  the atomic and then the clump, which destroys it again. Its TXD is shared
+  by special models loaded from the same file instead of loaded over itself,
+  and freed with the last of them; CLEO+ also sets the current TXD without
+  saving the old one. 0E9A leaves a model that isn't a ped alone (CLEO+
+  would load a ped into it) and does nothing when an id needs a new ped
+  model and the ped model store is full (AddPedModel doesn't check): 278
+  in the game, 319 in the one SA-MP R1 moves it to. A store moved by
+  anything else counts as full. 0E9B does
+  nothing for an id never loaded as a special character. 0E9E offers a
+  special character's id again once it is unloaded, as CLEO+ does.
+- `getTextureFromSprite` reads MoonLoader's own sprite list of the calling
+  script (MoonLoader 026.5), found once in MoonLoader.asi's code: MoonLoader
+  puts a script's sprites in the game's script sprites only while it draws
+  them. Where that list isn't found, 0E3C reads the game's script sprites.
+  A CLEO script's come from CLEO 5 when it is installed, as in CLEO+.
+- 0EA0 does nothing while the second player slot holds a ped (CLEO+ also
+  checks this), and 0EA1 turns back only the ped 0EA0 made, giving it its
+  own vtable and ped type: CLEO+ gives any ped in the slot CPed's vtable and
+  mission ped type 1. 0EA2 takes a value, as in CLEO+; Sanny lists none.
+  The separate cars check runs once a frame as the game's timer updates;
+  CLEO+ runs it after the scripts.

@@ -604,10 +604,11 @@ static int8_t __stdcall op_0D7C(Script *s)
     int n;
     script_string(s, path, sizeof path);
     n = lstrlenA(path);
-    if (n < 5)
+    if (!n)
         return loaded(s, NULL);
     lstrcpyA(name, path);
-    name[n - 4] = 0;
+    if (n > 4 && !lstrcmpiA(name + n - 4, ".dds"))
+        name[n - 4] = 0;
     return loaded(s, keep_texture(RwD3D9DDSTextureRead(name, NULL), path));
 }
 

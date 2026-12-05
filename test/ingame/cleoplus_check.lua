@@ -7,7 +7,8 @@
     spawned it writes moonloader/logs/cleoplus_check.log and unloads. It
     draws a red box and two texts top left for 3 s (CLEO+ drawing), puts
     two blips on the radar for 5 s (CLEO blips), a money bag on your head
-    and over a bin for 5 s (render objects),
+    and over a bin for 5 s (render objects) and again from a special model,
+    a special character next to you for 4 s (special characters),
     makes one object 3 m north of you and deletes it (the script events
     must see both), sets the rain and
     next weather back to what they were, and locks your movement and the
@@ -204,6 +205,167 @@ local function run(cp)
         markModelAsNoLongerNeeded(1550)
         check('the bin gone, then deleting its render object and one twice: still running', true)
         value('did a money bag sit on your head (twice the size after 3 s) and float over a bin for 5 s? (look)', 'see the screen')
+    end
+
+    -- special models: the money bag's DFF and TXD copied out of gta3.img, on your head and over a bin for 4 s
+    do
+        local function u32(b, i) local a, c, d, e = b:byte(i, i + 3); return a + c * 256 + d * 65536 + e * 16777216 end
+        local function from_img(wanted)
+            local f = io.open(getGameDirectory() .. '\\models\\gta3.img', 'rb')
+            if not f then return {} end
+            local found, head = {}, f:read(8)
+            if head and head:sub(1, 4) == 'VER2' then
+                local n = u32(head, 5)
+                local dir = f:read(n * 32)
+                for i = 0, n - 1 do
+                    local e = dir:sub(i * 32 + 1, i * 32 + 32)
+                    local name = e:sub(9):match('^[^%z]*'):lower()
+                    if wanted[name] then
+                        f:seek('set', u32(e, 1) * 2048)
+                        found[name] = f:read((e:byte(5) + e:byte(6) * 256) * 2048)
+                    end
+                end
+            end
+            f:close()
+            return found
+        end
+        local files = from_img({ ['cj_money_bag.dff'] = true, ['cj_money_bags.txd'] = true })
+        local base = 'moonloader\\tests\\cleoplus_special'
+        local wrote = files['cj_money_bag.dff'] and files['cj_money_bags.txd']
+        if wrote then
+            for ext, name in pairs({ dff = 'cj_money_bag.dff', txd = 'cj_money_bags.txd' }) do
+                local f = io.open(getGameDirectory() .. '\\' .. base .. '.' .. ext, 'wb')
+                f:write(files[name])
+                f:close()
+            end
+        end
+        check('the money bag DFF and TXD copied out of gta3.img', wrote)
+        local missing = cp.loadSpecialModel('moonloader\\tests\\no_such_model', base)
+        check('loadSpecialModel of a DFF that is not there: false', not missing)
+        local ok, sm = cp.loadSpecialModel(base, base)
+        check('loadSpecialModel: ok and a handle', ok and sm ~= 0, sm)
+        if ok then
+            local clump, atomic, txd = cp.getSpecialModelData(sm)
+            check('getSpecialModelData: a clump, an atomic, a TXD slot', clump ~= 0 and atomic ~= 0 and txd >= 0, clump, atomic, txd)
+            local bin = cp.createObjectNoSave(1337, px, py + 3, pz, true, true)
+            local a = cp.createRenderObjectToCharBoneFromSpecial(PLAYER_PED, sm, 5, 0.1, 0, 0, 0, 0, 0)
+            local b = bin and bin ~= -1 and cp.createRenderObjectToObjectFromSpecial(bin, sm, 0, 0, 1.5, 0, 0, 0) or 0
+            check('render objects from the special model: two handles', a ~= 0 and b ~= 0, a, b)
+            cp.removeSpecialModel(sm)
+            wait(4000)
+            local c2 = cp.getSpecialModelData(sm)
+            check('removed while render objects hold it: still there', c2 == clump, c2)
+            cp.deleteRenderObject(a)
+            if bin and bin ~= -1 then deleteObject(bin) end
+            wait(100)
+            check('freed with its last render object', cp.getSpecialModelData(sm) == 0)
+            value('did a money bag (the special model) sit on your head and over a bin for 4 s? (look)', 'see the screen')
+        end
+        os.remove(getGameDirectory() .. '\\' .. base .. '.dff')
+        os.remove(getGameDirectory() .. '\\' .. base .. '.txd')
+    end
+
+    -- special characters: one in the special models (SA-MP gives most a skin), in a model id with no model, next to you for 4 s
+    do
+        local ffi = require 'ffi'
+        local memory = require 'memory'
+        local key = ffi.cast('uint32_t (__cdecl *)(const char *)', 0x53CF30)
+        local names = { 'andre', 'bbthin', 'bb', 'emmet', 'janitor', 'jethro', 'kendl', 'zero', 'sindaco', 'smokev', 'ryder3',
+            'claude', 'sweet', 'ryder', 'smoke', 'cesar', 'ogloc', 'wuzimu', 'torino', 'jizzy', 'maddogg', 'cat', 'rose', 'paul',
+            'tenpen', 'pulaski', 'hern', 'dwayne', 'forelli', 'maccer', 'truth', 'suzie', 'tbone', 'gangrl2', 'copgrl1', 'mecgrl2' }
+        local name
+        for _, n in ipairs(names) do
+            if cp.isModelAvailableByName(n) then name = n break end
+        end
+        local dir = memory.getuint32(0x8E48D0)
+        value('special models in the directory / a special character among them',
+            dir ~= 0 and memory.getuint32(dir + 8) or -1, name or 'none')
+        local _, before = cp.getModelInfo(19999)
+        cp.loadSpecialCharacterForId(19999, 'no_such_char')
+        local _, after = cp.getModelInfo(19999)
+        check('loadSpecialCharacterForId of a name the special models lack: nothing changes', after == before)
+        local id
+        if name then
+            local want = tonumber(key(name))
+            for m = 1, 19999 do     -- an id an earlier run set up, else the first with no model
+                local _, mi = cp.getModelInfo(m)
+                mi = mi or 0
+                if mi ~= 0 and memory.getuint32(mi + 4) == want then id = m break end
+                if mi == 0 and not id then id = m end
+            end
+        end
+        if not name then
+            value('loadSpecialCharacterForId', 'skipped: no special character in the special models (SA-MP gives them skins)')
+        elseif not id then
+            value('loadSpecialCharacterForId', 'skipped: every model id 1-19999 has a model')
+        else
+            cp.loadSpecialCharacterForId(id, name)
+            loadAllModelsNow()
+            check(('loadSpecialCharacterForId(%d, "%s") loads'):format(id, name), hasModelLoaded(id))
+            if hasModelLoaded(id) then
+                local ped = createChar(4, id, px + 2, py, pz)
+                wait(4000)
+                deleteChar(ped)
+            end
+            cp.unloadSpecialCharacterFromId(id)
+            value(('did %s stand next to you for 4 s? (look)'):format(name), 'see the screen')
+        end
+    end
+
+    -- script sprites: the texture behind MoonLoader's loadSprite
+    do
+        local ffi = require 'ffi'
+        loadTextureDictionary('ld_beat')
+        local slot = loadSprite('cring')
+        local tex = cp.getTextureFromSprite(slot)
+        local name = tex ~= 0 and ffi.string(ffi.cast('const char *', tex + 0x10)) or ''
+        check('getTextureFromSprite of loadSprite("cring"): that texture', name:lower() == 'cring', slot, ('%08X'):format(tex), name)
+        removeTextureDictionary()
+    end
+
+    -- FX: white particles pushed up through a flare 3 m north of you for 2 s
+    do
+        check('isFxSystemAvailableWithName("explosion_large")', cp.isFxSystemAvailableWithName('explosion_large'))
+        check('isFxSystemAvailableWithName of a name no FX has: false', not cp.isFxSystemAvailableWithName('no_such_fx'))
+        local fx = createFxSystem('smoke_flare', px, py + 3, pz, 1)
+        local ok, p = cp.getFxSystemPointer(fx)
+        check("getFxSystemPointer of createFxSystem's handle", ok and p ~= 0, fx, ok, p and ('%08X'):format(p))
+        if ok then
+            playFxSystem(fx)
+            for _ = 1, 120 do
+                cp.addFxSystemParticle(fx, px, py + 3, pz, 0, 0, 2, 0.3, 1, 1, 1, 1, 1, 1)
+                wait(0)
+            end
+            killFxSystemNow(fx)
+            check('getFxSystemPointer after killFxSystemNow: false', not cp.getFxSystemPointer(fx))
+            value('did white particles rise from a flare north of you? (look)', 'see the screen')
+        end
+    end
+
+    -- the second player: a char made player 2 and back within one frame, so nothing runs in between
+    do
+        local memory = require 'memory'
+        local base = memory.getuint32(0x56E227)
+        local held = memory.getuint32(base + 0x190)
+        if held ~= 0 then
+            value('setCharSecondPlayer', ('skipped: the second player slot holds %08X'):format(held))
+        else
+            requestModel(7)
+            loadAllModelsNow()
+            local c = createChar(4, 7, px + 2, py, pz)
+            local ptr = getCharPointer(c)
+            local vt0 = memory.getuint32(ptr)
+            cp.setCharSecondPlayer(c, false, false)
+            local now, vt = memory.getuint32(base + 0x190), memory.getuint32(ptr)
+            cp.disableSecondPlayer(false)
+            local after, vt2 = memory.getuint32(base + 0x190), memory.getuint32(ptr)
+            check('setCharSecondPlayer: the char is a CPlayerPed in the second player slot', now == ptr and vt == 0x86D168,
+                  ('%08X %08X'):format(now, vt))
+            check('disableSecondPlayer: the slot empty, the char its own kind again', after == 0 and vt2 == vt0,
+                  ('%08X %08X'):format(after, vt2))
+            deleteChar(c)
+            markModelAsNoLongerNeeded(7)
+        end
     end
 
     -- cops and seeded random numbers

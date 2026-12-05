@@ -609,6 +609,89 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     return r;
 }
 
+/* DXVK's window procedure, unhooked while another was above it, stays in the
+ * chain and ends every message in DefWindowProc: windowed after SA-MP's
+ * Alt+Enter, the game's own procedure then gets nothing. DXVK's d3d9.dll calls
+ * DefWindowProc for nothing else, so for the game window its imports of it go
+ * to the window class's procedure (the game's). */
+typedef LRESULT (WINAPI *DefProcFn)(HWND, UINT, WPARAM, LPARAM);
+static DefProcFn dxvk_def_a, dxvk_def_w;
+static int dxvk_checked, dxvk_nested;
+
+static LRESULT dxvk_past(int wide, HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    WNDPROC p = (WNDPROC)(wide ? GetClassLongW(w, GCL_WNDPROC) : GetClassLongA(w, GCL_WNDPROC));
+    DefProcFn def = wide ? dxvk_def_w : dxvk_def_a;
+    LRESULT r;
+    if (w != window || !p || p == wndproc || dxvk_nested > 4)
+        return def(w, msg, wp, lp);
+    dxvk_nested++;
+    r = wide ? CallWindowProcW(p, w, msg, wp, lp) : CallWindowProcA(p, w, msg, wp, lp);
+    dxvk_nested--;
+    return r;
+}
+
+static LRESULT WINAPI dxvk_past_a(HWND w, UINT msg, WPARAM wp, LPARAM lp) { return dxvk_past(0, w, msg, wp, lp); }
+static LRESULT WINAPI dxvk_past_w(HWND w, UINT msg, WPARAM wp, LPARAM lp) { return dxvk_past(1, w, msg, wp, lp); }
+
+static int is_dxvk(uint8_t *b)
+{
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(b + ((IMAGE_DOS_HEADER *)b)->e_lfanew);
+    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    static const char mark[] = "DXVK_LOG_PATH";
+    int i;
+    for (i = 0; i < nt->FileHeader.NumberOfSections; i++, sec++) {
+        uint8_t *p, *end;
+        if (memcmp(sec->Name, ".rdata", 7) || sec->Misc.VirtualSize < sizeof mark)
+            continue;
+        end = b + sec->VirtualAddress + sec->Misc.VirtualSize - sizeof mark;
+        for (p = b + sec->VirtualAddress; p <= end; p++)
+            if (*p == 'D' && !memcmp(p, mark, sizeof mark))
+                return 1;
+    }
+    return 0;
+}
+
+static void unblock_dxvk(void)
+{
+    typedef BOOL (WINAPI *EnumFn)(HANDLE, HMODULE *, DWORD, DWORD *);
+    EnumFn enum_modules = (EnumFn)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32EnumProcessModules");
+    HMODULE mods[512], user32 = GetModuleHandleA("user32.dll");
+    void *def_a = (void *)GetProcAddress(user32, "DefWindowProcA"), *def_w = (void *)GetProcAddress(user32, "DefWindowProcW");
+    void *pa = (void *)dxvk_past_a, *pw = (void *)dxvk_past_w;
+    DWORD need = 0, i, n;
+    char path[MAX_PATH], *name;
+    if (!enum_modules || !def_a || !def_w || !enum_modules(GetCurrentProcess(), mods, sizeof mods, &need))
+        return;
+    n = need / sizeof mods[0] < 512 ? need / sizeof mods[0] : 512;
+    for (i = 0; i < n; i++) {
+        uint8_t *b = (uint8_t *)mods[i];
+        IMAGE_NT_HEADERS *nt;
+        IMAGE_DATA_DIRECTORY *dir;
+        IMAGE_IMPORT_DESCRIPTOR *imp;
+        int patched = 0;
+        if (!GetModuleFileNameA(mods[i], path, sizeof path))
+            continue;
+        for (name = path + lstrlenA(path); name > path && name[-1] != '\\'; name--)
+            ;
+        if (lstrcmpiA(name, "d3d9.dll") || !is_dxvk(b))
+            continue;
+        nt = (IMAGE_NT_HEADERS *)(b + ((IMAGE_DOS_HEADER *)b)->e_lfanew);
+        dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+        for (imp = (IMAGE_IMPORT_DESCRIPTOR *)(b + dir->VirtualAddress); dir->VirtualAddress && imp->Name; imp++) {
+            void **slot;
+            for (slot = (void **)(b + imp->FirstThunk); *slot; slot++) {
+                if (*slot == def_a && ms_patch(slot, &pa, sizeof pa))
+                    dxvk_def_a = (DefProcFn)def_a, patched++;
+                else if (*slot == def_w && ms_patch(slot, &pw, sizeof pw))
+                    dxvk_def_w = (DefProcFn)def_w, patched++;
+            }
+        }
+        ms_log("overlay: DXVK's d3d9.dll at %08lX: %d DefWindowProc imports go to the window class's procedure",
+               (DWORD)b, patched);
+    }
+}
+
 /* SA-MP subclasses the game window once it is up; moonsamp's goes over
  * that, or over whatever is there after 10 s. */
 static void hook_window(void)
@@ -638,4 +721,8 @@ void overlay_tick(void)
         hook_device(d);
     if (!orig_wndproc)
         hook_window();
+    if (orig_wndproc && !dxvk_checked) {
+        dxvk_checked = 1;
+        unblock_dxvk();
+    }
 }

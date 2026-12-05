@@ -1,5 +1,5 @@
-/* CLEO+'s render objects (0E2E, 0E2F, 0E30, 0E31, 0E35-0E37, 0E3A, 0F03): a
- * model drawn on a ped's bone or on an object each time the game draws that
+/* CLEO+'s render objects (0E2E-0E31, 0E35-0E37, 0E3A, 0F02-0F04): a model
+ * or special model drawn on a ped's bone or on an object each time the game draws that
  * owner, without being an entity of its own. Drawn where CLEO+ draws them:
  * after CEntity::Render in CPed::Render (0x5E77FC, 0x5E780A), and inside
  * CEntity::Render before its effects for objects (0x5343B2). The hooks go in
@@ -67,6 +67,7 @@ typedef int (THISCALL *RwTypeFn)(void *);
 typedef struct {
     int used, owner_type;
     int32_t owner;                  /* the owner's pool handle */
+    int32_t special;                /* a special model it holds, or 0 */
     uint16_t gen;
     void *clump, *frame, *atomic;
     int model, bone;
@@ -109,13 +110,15 @@ static void release(RObj *r)
     uint8_t *mi = r->model >= 0 && r->model < MODEL_COUNT ? MODEL_INFOS[r->model] : NULL;
     if (mi)
         ModelRemoveRef(mi);         /* CLEO+ meant to, but never does */
+    if (r->special)
+        cleospecial_release(r->special);
     if (r->clump)
         RpClumpDestroy(r->clump);
     if (r->atomic)
         RpAtomicDestroy(r->atomic);
     if (r->frame)
         RwFrameDestroy(r->frame);
-    r->used = 0;
+    r->used = 0, r->special = 0;
     r->clump = r->frame = r->atomic = NULL;
     while (high > 0 && !objs[high - 1].used)
         high--;
@@ -123,7 +126,8 @@ static void release(RObj *r)
 
 static void draw(RObj *r, const void *matrix)
 {
-    uint8_t *frame = r->clump ? AT(r->clump, 4, uint8_t *) : r->frame;    /* RwObject::parent */
+    void *clump = r->special ? cleospecial_clump(r->special) : r->clump;
+    uint8_t *frame = clump ? AT(clump, 4, uint8_t *) : r->frame;    /* RwObject::parent */
     float *m;
     V3 p = r->offset;
     if (!frame)
@@ -145,8 +149,8 @@ static void draw(RObj *r, const void *matrix)
     if (r->dist[2] != 0.0f) m[12] = r->dist[2];
     if (r->dist[3] != 0.0f) m[13] = r->dist[3];
     RwFrameUpdateObjects(frame);
-    if (r->clump)
-        RpClumpRender(r->clump);
+    if (clump)
+        RpClumpRender(clump);
     else if (r->atomic)
         AT(r->atomic, ATOMIC_RENDER, ObjFn)(r->atomic);
 }
@@ -264,23 +268,29 @@ static RObj *robj_of(int32_t handle)
     return &objs[i];
 }
 
-static int32_t create(int type, int32_t owner, int model, int bone, const float *pr)
+/* A model id, or a special model's handle when special is set. */
+static int32_t create(int type, int32_t owner, int model, int special, int bone, const float *pr)
 {
     static uint16_t gen;
-    uint8_t *mi;
-    void *src;
+    uint8_t *mi = NULL;
+    void *src = NULL;
     RObj *r;
     int i;
     for (i = 0; i < MAX_RENDER && objs[i].used; i++)
         ;
-    if (i == MAX_RENDER || model < 0 || model >= MODEL_COUNT || !(mi = MODEL_INFOS[model])
-        || !(src = AT(mi, MI_RWOBJECT, void *)) || !install())
+    if (i == MAX_RENDER || !(special ? cleospecial_clump(model) != NULL
+                                     : model >= 0 && model < MODEL_COUNT && (mi = MODEL_INFOS[model])
+                                       && (src = AT(mi, MI_RWOBJECT, void *))) || !install())
         return 0;
     if (type == TYPE_PED ? !pool_at(PED_POOL, PED_SLOT, owner) : !pool_at(OBJ_POOL, OBJ_SLOT, owner))
         return 0;
     r = &objs[i];
     memset(r, 0, sizeof *r);
-    if (((RwTypeFn)(*(void ***)mi)[VT_RW_MODEL_TYPE])(mi) == RP_ATOMIC) {
+    if (special) {
+        cleospecial_hold(model);
+        r->special = model;
+        model = -1;
+    } else if (((RwTypeFn)(*(void ***)mi)[VT_RW_MODEL_TYPE])(mi) == RP_ATOMIC) {
         if (!(r->frame = RwFrameCreate()))
             return 0;
         if (!(r->atomic = RpAtomicClone(src))) {
@@ -291,7 +301,8 @@ static int32_t create(int type, int32_t owner, int model, int bone, const float 
     } else if (!(r->clump = ((InstanceFn)(*(void ***)mi)[VT_CREATE_INSTANCE])(mi))) {
         return 0;
     }
-    ModelAddRef(mi);
+    if (mi)
+        ModelAddRef(mi);
     gen = gen == 0x7FFF ? 1 : gen + 1;
     r->used = 1, r->gen = gen;
     r->owner_type = type, r->owner = owner;
@@ -333,7 +344,7 @@ int8_t __stdcall cleorender_0E2E(Script *s)
     script_collect(s, 9);
     for (k = 0; k < 6; k++)
         p[k] = pf(3 + k);
-    ScriptParams[0].i = create(TYPE_PED, ScriptParams[0].i, ScriptParams[1].i, ScriptParams[2].i, p);
+    ScriptParams[0].i = create(TYPE_PED, ScriptParams[0].i, ScriptParams[1].i, 0, ScriptParams[2].i, p);
     script_store(s, 1);
     return 0;
 }
@@ -346,7 +357,33 @@ int8_t __stdcall cleorender_0F03(Script *s)
     script_collect(s, 8);
     for (k = 0; k < 6; k++)
         p[k] = pf(2 + k);
-    ScriptParams[0].i = create(TYPE_OBJECT, ScriptParams[0].i, ScriptParams[1].i, -1, p);
+    ScriptParams[0].i = create(TYPE_OBJECT, ScriptParams[0].i, ScriptParams[1].i, 0, -1, p);
+    script_store(s, 1);
+    return 0;
+}
+
+/* 0F02 create_render_object_to_char_bone_from_special char specialModel bone x y z rx ry rz -> handle */
+int8_t __stdcall cleorender_0F02(Script *s)
+{
+    float p[6];
+    int k;
+    script_collect(s, 9);
+    for (k = 0; k < 6; k++)
+        p[k] = pf(3 + k);
+    ScriptParams[0].i = create(TYPE_PED, ScriptParams[0].i, ScriptParams[1].i, 1, ScriptParams[2].i, p);
+    script_store(s, 1);
+    return 0;
+}
+
+/* 0F04 create_render_object_to_object_from_special object specialModel x y z rx ry rz -> handle */
+int8_t __stdcall cleorender_0F04(Script *s)
+{
+    float p[6];
+    int k;
+    script_collect(s, 8);
+    for (k = 0; k < 6; k++)
+        p[k] = pf(2 + k);
+    ScriptParams[0].i = create(TYPE_OBJECT, ScriptParams[0].i, ScriptParams[1].i, 1, -1, p);
     script_store(s, 1);
     return 0;
 }

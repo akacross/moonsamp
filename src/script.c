@@ -155,7 +155,8 @@ static void copy_n(char *dst, size_t size, const char *src, size_t n)
 
 /* A string parameter: an inline string (0x09 / 0x0E / 0x0F), a numeric value
  * holding a char* (MoonLoader passes strings over 127 bytes that way), or a
- * string variable. Returns buf, or the pointer itself for the char* case. */
+ * string variable. Returns buf, or for the char* case the pointer itself,
+ * with its start copied into buf too. */
 const char *script_string(Script *s, char *buf, size_t size)
 {
     uint8_t type = *s->ip;
@@ -176,9 +177,15 @@ const char *script_string(Script *s, char *buf, size_t size)
         s->ip += 1 + n;
         return buf;
     case 0x01: case 0x02: case 0x03: case 0x04:
-    case 0x05: case 0x06: case 0x07: case 0x08:
+    case 0x05: case 0x06: case 0x07: case 0x08: {
+        const char *p;
         CollectParameters(s, 1);
-        return ScriptParams[0].p ? (const char *)ScriptParams[0].p : "";
+        p = ScriptParams[0].p ? (const char *)ScriptParams[0].p : "";
+        for (n = 0; n + 1 < size && p[n]; n++)
+            ;
+        copy_n(buf, size, p, n);
+        return p;
+    }
     default:
         ReadTextLabelFromScript(s, buf, size > 255 ? 255 : (uint8_t)size);
         buf[size - 1] = 0;
@@ -324,6 +331,12 @@ static FARPROC cleo_proc(HMODULE cleo, const char *decorated, const char *plain)
     return p ? p : GetProcAddress(cleo, plain);
 }
 
+int script_active;
+
+/* Whether moonsamp runs the Lua libs' opcodes: it stays off with SAMPFUNCS,
+ * and moonsamp.lua then runs them through CLEO. */
+__declspec(dllexport) int __cdecl moonsamp_active(void) { return script_active; }
+
 /* Runs an opcode for the Lua libs (moonloader/lib/newopcodes.lua,
  * cleo5.lua): MoonLoader cannot run an opcode it has no function for.
  * types has a letter per parameter: i an int, f a float, s a char *
@@ -404,10 +417,23 @@ int32_t *script_var(Script *s)
     return NULL;
 }
 
+static HMODULE cleo_module;
+
+/* A CLEO export, or NULL without CLEO. */
+FARPROC script_cleo_export(const char *decorated, const char *plain)
+{
+    return cleo_module ? cleo_proc(cleo_module, decorated, plain) : NULL;
+}
+
+/* A Lua call's script: moonsamp_run's, on its stack. */
+int script_from_lua(Script *s) { return memcmp(s->name, "moonsamp", 8) == 0; }
+
 int script_host_install(void)
 {
     HMODULE cleo = load_cleo();
     int i;
+
+    cleo_module = cleo;
 
     script_keep(0x0AA5, op_0AA5);
     if (cleo) {

@@ -376,12 +376,13 @@ __declspec(dllexport) int run(void)
         in[1] = 1;
         op(0x0D7B, "ii", 1);
         check(!cond, "0D7B false past the last material");
+        atomic[2] = 5;
         in[1] = 1;
         op(0x0D77, "ii", 0);
-        check(atomic[2] == 0, "0D77 hides");
+        check(atomic[2] == 1, "0D77 hides: clears rpATOMICRENDER, keeps the other flags");
         in[1] = 0;
         op(0x0D77, "ii", 0);
-        check(atomic[2] == 4, "0D77 shows");
+        check(atomic[2] == 5, "0D77 shows");
         *(int *)0x8D608C = 0x40;
         in[0] = ptr(atomic); in[1] = 0x100; in[2] = 1;
         op(0x0D79, "iii", 0);

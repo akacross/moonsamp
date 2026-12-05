@@ -1,5 +1,5 @@
 --[[ NewOpcodes (DK22Pac's CLEO plugin, 0D00-0D7F) for MoonLoader scripts,
-run by moonsamp.asi:
+run by moonsamp.asi, or by NewOpcodes.cleo with SAMPFUNCS:
 
     local no = require 'newopcodes'
     local ok, matrix = no.getCharBoneMatrix(PLAYER_PED, 5)
@@ -25,7 +25,10 @@ Effects are BASS_FX_DX8_* types, attributes BASS_ATTRIB_*; NewOpcodes itself
 leaves these empty. ]]
 local core = require 'moonsamp'
 
-local M = { available = core.available }
+local M = {
+    available = core.provides('NewOpcodes.cleo'),
+    needs = 'newopcodes needs moonsamp.asi, or CLEO with NewOpcodes.cleo',
+}
 
 -- For tests: see moonsamp.lua.
 function M._bind(fn)
@@ -33,9 +36,7 @@ function M._bind(fn)
     M.available = core.available
 end
 
-local function call(op, inputs, outputs, cond, ...)
-    return core.call(op, inputs, outputs, cond, ...)
-end
+local call = core.caller(M)
 
 local function def(name, op, inputs, outputs, cond)
     core.define(M, name, op, inputs, outputs, cond)

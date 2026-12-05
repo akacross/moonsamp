@@ -75,8 +75,33 @@ check(last.op == 0x0F03 and last.types == 'iiffffff' and ro2 == 0x20004, 'create
 cp.deleteRenderObject(ro)
 check(last.op == 0x0E2F and last.input[1] == 0x10003, 'deleteRenderObject')
 
+give, give_cond = { 0x10001 }, 1
+local okm, sm = cp.loadSpecialModel('cleo\\hat', 'cleo\\hat')
+check(okm and sm == 0x10001 and last.op == 0x0F00 and last.types == 'ss', 'loadSpecialModel: ok and a handle, two strings')
+give, give_cond = { 0x30005 }, 0
+cp.createRenderObjectToCharBoneFromSpecial(1, sm, 5, 0, 0, 0, 0, 0, 0)
+check(last.op == 0x0F02 and last.types == 'iiiffffff' and last.input[2] == 0x10001, 'createRenderObjectToCharBoneFromSpecial')
+cp.createRenderObjectToObjectFromSpecial(9, sm, 0, 0, 1, 0, 0, 0)
+check(last.op == 0x0F04 and last.types == 'iiffffff', 'createRenderObjectToObjectFromSpecial')
+give = { 0x1000, 0x2000, 7 }
+local c, a, t = cp.getSpecialModelData(sm)
+check(last.op == 0x0F05 and c == 0x1000 and a == 0x2000 and t == 7, 'getSpecialModelData: clump, atomic, txd')
+cp.removeSpecialModel(sm)
+check(last.op == 0x0F01 and last.input[1] == 0x10001, 'removeSpecialModel')
+cp.loadSpecialCharacterForId(290, 'wmyst')
+check(last.op == 0x0E9A and last.types == 'is' and last.input[1] == 290, 'loadSpecialCharacterForId: an id and a name')
+cp.unloadSpecialCharacterFromId(290)
+check(last.op == 0x0E9B and last.input[1] == 290, 'unloadSpecialCharacterFromId')
+
 cp.getModelByName('infernus')
 check(last.op == 0x0E9C and last.types == 's', 'getModelByName takes a string')
+
+give = { 0x51234 }
+check(cp.getTextureFromSprite(3) == 0x51234 and last.op == 0x0E3C, 'getTextureFromSprite: a slot in, a pointer out')
+cp.addFxSystemParticle(5, 1, 2, 3, 0, 0, 1, 0.5, 1, 1, 1, 1, 1, 2)
+check(last.op == 0x0EC0 and last.types == 'ifffffffffffff', 'addFxSystemParticle: a handle and 13 floats')
+cp.setCharSecondPlayer(4, true, false)
+check(last.op == 0x0EA0 and last.input[2] == 1 and last.input[3] == 0, 'setCharSecondPlayer: booleans as 1 and 0')
 
 -- easing and noise run here, not through moonsamp_run
 local plain = { ease = true, perlinNoise = true, perlinNoiseFractal = true, perlinNoiseFractal2d = true,
@@ -86,7 +111,7 @@ for name, f in pairs(cp) do
     if type(f) == 'function' and name:find('^setScriptEvent') then evcount = evcount + 1
     elseif type(f) == 'function' and not plain[name] and not name:find('^_') then count = count + 1 end
 end
-check(count == 153, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
+check(count == 167, ('a function per opcode in src/cleoplus.c (%d)'):format(count))
 check(evcount == 10, ('ten script events (%d)'):format(evcount))
 
 local ends = true
@@ -192,6 +217,71 @@ do
     check(not pcall(cp.setScriptEventCharCreate, true, 5), 'a callback must be a function')
     cp._bindEvents(nil)
     check(not pcall(cp.setScriptEventOnMenu, true, creates), 'an older moonsamp.asi: an error, not silence')
+end
+
+-- The SAMPFUNCS path: moonsamp off, the opcodes through the game's
+-- interpreter (here a fake ProcessOneCommand that reads the code back).
+do
+    local core = require 'moonsamp'
+    local seen, answer, answer_cond = nil, {}, 0
+    local function process(thread, code)
+        local s = ffi.cast('uint8_t *', code)
+        seen = { name = ffi.string(thread + 8, 3), active = thread[0xC4],
+                 ip = ffi.cast('uint32_t *', thread + 0x14)[0] == tonumber(ffi.cast('uintptr_t', code)) % 4294967296,
+                 op = s[0] + s[1] * 256, bytes = {} }
+        for k = 2, 40 do seen.bytes[#seen.bytes + 1] = s[k] end
+        local locals = ffi.cast('int32_t *', thread + 0x3C)
+        for k, v in ipairs(answer) do locals[k - 1] = v end
+        thread[0xC5] = answer_cond
+    end
+    local function fresh(modules, version)
+        core._bindInterpreter(process, modules, version)
+        for _, name in ipairs({ 'cleoplus', 'newopcodes', 'cleo5' }) do package.loaded[name] = nil end
+        return require 'cleoplus', require 'newopcodes', require 'cleo5'
+    end
+    local function starts(t, ...)
+        for k, v in ipairs({ ... }) do if t[k] ~= v then return false end end
+        return true
+    end
+
+    local cpc, noc, c5c = fresh({ ['CLEO.asi'] = true, ['CLEO+.cleo'] = true }, 0x04040000)
+    check(cpc.available and core.runner == 'cleo', 'SAMPFUNCS path: cleoplus runs through CLEO when CLEO+.cleo is loaded')
+    check(not noc.available and not c5c.available, 'SAMPFUNCS path: newopcodes needs NewOpcodes.cleo, cleo5 needs CLEO 5')
+    local ok, err = pcall(noc.multiplyMatrices, 1, 2, 3)
+    check(not ok and tostring(err):find('NewOpcodes.cleo', 1, true), 'a lib without its plugin errors and runs nothing: ' .. tostring(err))
+
+    answer, answer_cond = { fbits(25) }, 0
+    local pct = cpc.getCharHealthPercent(3)
+    check(seen.op == 0x0E5C and starts(seen.bytes, 0x01, 3, 0, 0, 0, 0x03, 0, 0) and pct == 25,
+          'getCharHealthPercent: 0E5C, an int, then a local for the float out')
+    check(seen.name == 'lua' and seen.active == 1 and seen.ip, 'the stand-in script is active and its ip is the code')
+
+    answer, answer_cond = { 0x0400 }, 1
+    local got, trailer = cpc.getTrailerFromCar(-2)
+    check(got == true and trailer == 0x0400 and starts(seen.bytes, 0x01, 0xFE, 0xFF, 0xFF, 0xFF), 'the condition comes from the script, a negative int as 4 bytes')
+
+    answer, answer_cond = { 77 }, 1
+    local loaded_ok, h = cpc.loadSpecialModel('ab', 'c')
+    check(loaded_ok and h == 77 and seen.op == 0x0F00 and starts(seen.bytes, 0x0E, 2, 97, 98, 0x0E, 1, 99, 0x03, 0, 0),
+          'strings go inline (0E, length, text)')
+
+    answer = {}
+    cpc.setCarAlarm(7, 2)
+    check(starts(seen.bytes, 0x01, 7, 0, 0, 0, 0x01, 2, 0, 0, 0), 'two ints')
+
+    cpc, noc, c5c = fresh({ ['CLEO.asi'] = true, ['NewOpcodes.cleo'] = true }, 0x05000000)
+    check(not cpc.available and noc.available and c5c.available, 'NewOpcodes.cleo and CLEO 5 found, no CLEO+.cleo')
+    check(not pcall(cpc.getCharHealthPercent, 3), 'cleoplus without CLEO+.cleo errors')
+    check(not pcall(noc.getAudioStreamPositionTime, 5), 'audio streams need moonsamp: CLEO wants its own streams')
+    check(not pcall(cpc.setScriptEventCharCreate, true, function() end), 'script events need moonsamp')
+
+    answer = { fbits(1.5) }
+    noc.rotateMatrixOnAxis(1, 0, 0, 1, 90, 0)
+    check(seen.op == 0x0D01 and starts(seen.bytes, 0x01, 1, 0, 0, 0, 0x06), 'floats go as 06')
+
+    core._bindInterpreter(nil)
+    cpc = fresh(nil)
+    check(not cpc.available and not pcall(cpc.getCharHealthPercent, 3), 'neither moonsamp nor CLEO: unavailable')
 end
 
 print(('\n%d passed, %d failed'):format(passed, failed))

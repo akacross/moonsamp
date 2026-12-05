@@ -622,7 +622,7 @@ static int8_t __stdcall op_0D77(Script *s)
     uint8_t *atomic = frame_arg(s);
     int hide = script_int(s);
     if (atomic)
-        atomic[2] = hide ? 0 : 4;
+        atomic[2] = hide ? atomic[2] & ~4 : atomic[2] | 4;
     return 0;
 }
 

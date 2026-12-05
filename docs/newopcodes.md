@@ -1,6 +1,6 @@
 # newopcodes.lua
 
-Every function in `moonloader/lib/newopcodes.lua`: NewOpcodes (0D00-0D7F) for MoonLoader scripts, run by moonsamp.asi with or without CLEO. `local no = require 'newopcodes'`.
+Every function in `moonloader/lib/newopcodes.lua`: NewOpcodes (0D00-0D7F) for MoonLoader scripts, run by moonsamp.asi with or without CLEO, or with SAMPFUNCS by NewOpcodes.cleo. `local no = require 'newopcodes'`.
 
 Opcodes link to their page in [Sanny Builder's library](https://library.sannybuilder.com/#/sa); parameter names follow it. Functions with a condition return it first (`ok`), then their outputs.
 

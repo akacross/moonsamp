@@ -1,6 +1,6 @@
 # cleo5.lua
 
-Every function in `moonloader/lib/cleo5.lua`: CLEO 5's own opcodes for MoonLoader scripts, run by moonsamp.asi with or without CLEO. `local cleo5 = require 'cleo5'`.
+Every function in `moonloader/lib/cleo5.lua`: CLEO 5's own opcodes for MoonLoader scripts, run by moonsamp.asi with or without CLEO, or with SAMPFUNCS by CLEO 5. `local cleo5 = require 'cleo5'`.
 
 Opcodes link to their page in [Sanny Builder's library](https://library.sannybuilder.com/#/sa); parameter names follow it. Functions with a condition return it first (`ok`), then their outputs.
 

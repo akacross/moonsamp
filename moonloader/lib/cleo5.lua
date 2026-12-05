@@ -1,5 +1,5 @@
 --[[ CLEO 5's own opcodes (0DD5, 2000-2801) for MoonLoader scripts, run by
-moonsamp.asi with or without CLEO:
+moonsamp.asi with or without CLEO, or by CLEO 5 with SAMPFUNCS:
 
     local cleo5 = require 'cleo5'
     if cleo5.isKeyJustPressed(0x71) then
@@ -17,7 +17,10 @@ return the changed value. openFile, closeFile and getFileSize (0A9A-0A9C)
 give the files the file functions take. ]]
 local core = require 'moonsamp'
 
-local M = { available = core.available }
+local M = {
+    available = core.provides(0x05000000),
+    needs = 'cleo5 needs moonsamp.asi, or CLEO 5',
+}
 
 -- For tests: see moonsamp.lua.
 function M._bind(fn)
@@ -25,7 +28,7 @@ function M._bind(fn)
     M.available = core.available
 end
 
-local call = core.call
+local call = core.caller(M)
 
 local function def(name, op, inputs, outputs, cond)
     core.define(M, name, op, inputs, outputs, cond)

@@ -155,15 +155,15 @@ def write(lib, title, intro, out, extra=""):
 
 write("newopcodes.lua", "newopcodes.lua",
       "Every function in `moonloader/lib/newopcodes.lua`: NewOpcodes (0D00-0D7F) for MoonLoader scripts, "
-      "run by moonsamp.asi with or without CLEO. `local no = require 'newopcodes'`.",
+      "run by moonsamp.asi with or without CLEO, or with SAMPFUNCS by NewOpcodes.cleo. `local no = require 'newopcodes'`.",
       "newopcodes.md")
 write("cleo5.lua", "cleo5.lua",
       "Every function in `moonloader/lib/cleo5.lua`: CLEO 5's own opcodes for MoonLoader scripts, "
-      "run by moonsamp.asi with or without CLEO. `local cleo5 = require 'cleo5'`.",
+      "run by moonsamp.asi with or without CLEO, or with SAMPFUNCS by CLEO 5. `local cleo5 = require 'cleo5'`.",
       "cleo5.md")
 write("cleoplus.lua", "cleoplus.lua",
       "Every function in `moonloader/lib/cleoplus.lua`: CLEO+'s opcodes for MoonLoader scripts, "
-      "run by moonsamp.asi with or without CLEO. `local cp = require 'cleoplus'`. Only what MoonLoader, "
+      "run by moonsamp.asi with or without CLEO, or with SAMPFUNCS by CLEO+.cleo. `local cp = require 'cleoplus'`. Only what MoonLoader, "
       "Lua, newopcodes.lua and cleo5.lua do not already have is here; the rest is listed at the end "
       "with what to use instead.",
       "cleoplus.md", os.path.join(ROOT, "tools", "cleoplus_notes.md"))

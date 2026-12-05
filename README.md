@@ -25,9 +25,10 @@ What it has:
 - **CLEO+'s opcodes** (JuniorDjjr's plugin) that MoonLoader, Lua and the
   libs above do not already have: cars, chars, objects, weather, pickups,
   input, weapon infos, models, the camera, AI flags, damage, script events,
-  drawing, CLEO blips, render objects, easing and noise.
+  drawing, CLEO blips, render objects, special models and characters,
+  sprite textures, FX particles, the second player, easing and noise.
   `moonloader/lib/cleoplus.lua`,
-  every function, what is left out and what is still to come in
+  every function and what is left out in
   [docs/cleoplus.md](docs/cleoplus.md).
 
 MoonLoader v.026.5-beta and v.027.0-preview3 both work. 027's own new
@@ -77,6 +78,12 @@ while true do                          -- drawing lasts one frame
     wait(0)
 end
 ```
+
+The libs also work with SAMPFUNCS and CLEO, where moonsamp stays off: they
+run their opcodes through CLEO's handlers then, so they need the plugin
+that has them (NewOpcodes.cleo, CLEO 5, CLEO+.cleo). `available` says
+whether a lib can run; a call without its plugin errors. The audio stream
+functions and cleoplus.lua's script events need moonsamp.
 
 - Handles are script handles; pointers are numbers.
 - Audio stream functions in both libs take MoonLoader's AudioStream handles

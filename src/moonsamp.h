@@ -38,6 +38,9 @@ int ms_patch(void *addr, const void *bytes, size_t n);
 
 /* script.c */
 int script_host_install(void);
+extern int script_active;
+FARPROC script_cleo_export(const char *decorated, const char *plain);
+int script_from_lua(Script *s);
 int script_cleo_present(void);
 uint32_t script_cleo_version(void);
 void script_keep(uint16_t op, OpcodeFn fn);
@@ -175,8 +178,29 @@ int8_t __stdcall cleorender_0E36(Script *s);
 int8_t __stdcall cleorender_0E37(Script *s);
 int8_t __stdcall cleorender_0E3A(Script *s);
 int8_t __stdcall cleorender_0F03(Script *s);
+int8_t __stdcall cleorender_0F02(Script *s);
+int8_t __stdcall cleorender_0F04(Script *s);
 void cleorender_tick(void);
 void cleorender_clear(void);
+
+/* cleospecial.c: CLEO+'s special models and characters */
+int8_t __stdcall cleospecial_0E9A(Script *s);
+int8_t __stdcall cleospecial_0E9B(Script *s);
+int8_t __stdcall cleospecial_0F00(Script *s);
+int8_t __stdcall cleospecial_0F01(Script *s);
+int8_t __stdcall cleospecial_0F05(Script *s);
+void *cleospecial_clump(int32_t handle);
+int cleospecial_hold(int32_t handle);
+void cleospecial_release(int32_t handle);
+int cleospecial_char_used(int id);
+void cleospecial_restart(void);
+
+/* cleocoop.c */
+int8_t __stdcall cleocoop_0EA0(Script *s);
+int8_t __stdcall cleocoop_0EA1(Script *s);
+int8_t __stdcall cleocoop_0EA2(Script *s);
+void cleocoop_tick(void);
+void cleocoop_restart(void);
 
 /* cleo5.c */
 void cleo5_install(void);

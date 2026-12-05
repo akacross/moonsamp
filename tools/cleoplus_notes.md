@@ -33,11 +33,12 @@
 | 0EF0 `GET_COORD_FROM_ANGLED_DISTANCE`, 0EF3 `LERP`, 0EF4, 0EF7 `CLAMP_*` | Lua math |
 | 0EFE `GET_LOADED_LIBRARY` | `getModuleHandle` |
 
-## Not yet
+## With SAMPFUNCS
 
-Coming in later versions: special models and characters (0E9A, 0E9B,
-0F00, 0F01, 0F05) with the render objects made from them (0F02, 0F04), sprite textures
-(0E3C), FX particles (0EBF-0EC1) and the second player (0EA0-0EA2).
+moonsamp stays off when SAMPFUNCS.asi is installed. cleoplus.lua then runs
+its opcodes through the game's script interpreter, which reaches CLEO+.cleo's
+handlers. Without CLEO+.cleo every function errors and none runs. The script
+events need moonsamp, and so do the differences below.
 
 ## How some differ from CLEO+
 
@@ -83,3 +84,26 @@ Coming in later versions: special models and characters (0E9A, 0E9B,
   go of its model, which CLEO+ never does. A bone the model lacks draws
   nothing instead of reading before the bone matrices. 0E3A writes the same
   four matrix fields CLEO+ does (at.x, at.z, pos.x, pos.y).
+- Special models are at most 256, with handles like the render objects'.
+  Removing the last one frees its clump, atomics and all: CLEO+ destroys
+  the atomic and then the clump, which destroys it again. Its TXD is shared
+  by special models loaded from the same file instead of loaded over itself,
+  and freed with the last of them; CLEO+ also sets the current TXD without
+  saving the old one. 0E9A leaves a model that isn't a ped alone (CLEO+
+  would load a ped into it) and does nothing when an id needs a new ped
+  model and the ped model store is full (AddPedModel doesn't check): 278
+  in the game, 319 in the one SA-MP R1 moves it to. A store moved by
+  anything else counts as full. 0E9B does
+  nothing for an id never loaded as a special character. 0E9E offers a
+  special character's id again once it is unloaded, as CLEO+ does.
+- `getTextureFromSprite` reads MoonLoader's own sprite list of the calling
+  script (MoonLoader 026.5), found once in MoonLoader.asi's code: MoonLoader
+  puts a script's sprites in the game's script sprites only while it draws
+  them. Where that list isn't found, 0E3C reads the game's script sprites.
+  A CLEO script's come from CLEO 5 when it is installed, as in CLEO+.
+- 0EA0 does nothing while the second player slot holds a ped (CLEO+ also
+  checks this), and 0EA1 turns back only the ped 0EA0 made, giving it its
+  own vtable and ped type: CLEO+ gives any ped in the slot CPed's vtable and
+  mission ped type 1. 0EA2 takes a value, as in CLEO+; Sanny lists none.
+  The separate cars check runs once a frame as the game's timer updates;
+  CLEO+ runs it after the scripts.

@@ -1195,8 +1195,9 @@ static int8_t __stdcall op_0EBA(Script *s)
 static int8_t __stdcall op_0E98(Script *s)
 {
     int model = script_int(s);
-    RequestModel(model, 2 | 4 | 0x10);    /* keep in memory, mission required, priority */
-    AddToResources(RESOURCE_MANAGER, model, 2, s);
+    RequestModel(model, 2 | 4 | 0x10);    /* game and mission required, priority */
+    if (memcmp(s->name, "moonsamp", 8) != 0)  /* a Lua call's script is on the stack */
+        AddToResources(RESOURCE_MANAGER, model, 2, s);
     return 0;
 }
 
@@ -1228,7 +1229,8 @@ static int8_t __stdcall op_0E9E(Script *s)
     script_collect(s, 2);
     end = ScriptParams[1].i;
     for (id = ScriptParams[0].i; id <= end && id >= 0 && id < model_count(); id++) {
-        if (!IsObjectInCdImage(id) && STREAMING_INFO[id * SI_SIZE + SI_LOAD_STATE] != 1) {
+        /* a special character's id is in the image once used, and free again once unloaded */
+        if ((!IsObjectInCdImage(id) || cleospecial_char_used(id)) && STREAMING_INFO[id * SI_SIZE + SI_LOAD_STATE] != 1) {
             found = 1;
             break;
         }
@@ -1469,6 +1471,80 @@ static int8_t __stdcall op_0EBD(Script *s)
     return 0;
 }
 
+/* ---- script sprites and FX -------------------------------------------- */
+
+#define SCRIPT_SPRITES      ((void **)0xA94B68)     /* CTheScripts::ScriptSprites, 128 */
+#define SCRIPT_FX           ((uint8_t *)0xA44110)   /* tScriptEffectSystem[32]: FxSystem_c * at +4 */
+#define FX_MANAGER          ((void *)0xA9AE80)      /* g_fxMan */
+#define GetScriptThingIndex ((int (__cdecl *)(int, int))0x4839A0)
+#define FindFxSystemBP      ((void *(THISCALL *)(void *, const char *))0x4A9360)
+#define FxAddParticle       ((void (THISCALL *)(void *, const float *, const float *, float, const float *, \
+                                                float, float, float, int))0x4AA440)
+
+typedef DWORD (__stdcall *ScriptTextureFn)(Script *, int);
+
+/* 0E3C get_texture_from_sprite %1d% store_to %2d%: the texture of a sprite
+ * slot (1-128). CLEO 5 keeps CLEO scripts' sprites itself. */
+static int8_t __stdcall op_0E3C(Script *s)
+{
+    static ScriptTextureFn cleo_texture;
+    static int looked;
+    int id = script_int(s);
+    void *tex = NULL;
+    if (!looked) {
+        cleo_texture = (ScriptTextureFn)(void *)script_cleo_export("_CLEO_GetScriptTextureById@8", "CLEO_GetScriptTextureById");
+        looked = 1;
+    }
+    if (cleo_texture && !script_from_lua(s))
+        tex = (void *)(uintptr_t)cleo_texture(s, id);
+    else if (id >= 1 && id <= 128)
+        tex = SCRIPT_SPRITES[id - 1];
+    store_int(s, (int32_t)(uintptr_t)tex);
+    return 0;
+}
+
+/* A script effect system's FxSystem_c, or NULL. */
+static void *script_fx(int handle)
+{
+    int i = handle >= 0 ? GetScriptThingIndex(handle, 1) : -1;
+    return i >= 0 && i < 32 ? AT(SCRIPT_FX, i * 8 + 4, void *) : NULL;
+}
+
+/* 0EBF get_fx_system_pointer %1d% store_to %2d% */
+static int8_t __stdcall op_0EBF(Script *s)
+{
+    void *fx = script_fx(script_int(s));
+    store_int(s, (int32_t)(uintptr_t)fx);
+    script_cond(s, fx != NULL);
+    return 0;
+}
+
+/* 0EC0 add_fx_system_particle %1d% coord %2d% %3d% %4d% vel %5d% %6d% %7d%
+ * size %8d% brightness %9d% rgba %10d%..%13d% lastFactor %14d%: the
+ * multipliers are FxPrtMult_c's {r, g, b, a, size, rotation, life} */
+static int8_t __stdcall op_0EC0(Script *s)
+{
+    float pos[3], vel[3], mult[7];
+    void *fx;
+    script_collect(s, 14);
+    fx = script_fx(ScriptParams[0].i);
+    memcpy(pos, &ScriptParams[1].f, sizeof pos);
+    memcpy(vel, &ScriptParams[4].f, sizeof vel);
+    mult[0] = ScriptParams[9].f, mult[1] = ScriptParams[10].f, mult[2] = ScriptParams[11].f;
+    mult[3] = ScriptParams[12].f, mult[4] = ScriptParams[7].f, mult[5] = 0.0f, mult[6] = ScriptParams[13].f;
+    if (fx)
+        FxAddParticle(fx, pos, vel, 0.0f, mult, -1.0f, ScriptParams[8].f, 0.0f, 0);
+    return 0;
+}
+
+/* 0EC1 is_fx_system_available_with_name %1s% */
+static int8_t __stdcall op_0EC1(Script *s)
+{
+    char buf[128];
+    script_cond(s, FindFxSystemBP(FX_MANAGER, script_string(s, buf, sizeof buf)) != NULL);
+    return 0;
+}
+
 /* ---- pad and camera locks -------------------------------------------- */
 
 #define PAD_DISABLE          0x10E     /* uint16: 1 movement, 2 controls */
@@ -1582,6 +1658,8 @@ static void __cdecl on_restart(void)
     cam_lock = 0;
     cleoblip_clear();
     cleorender_clear();
+    cleospecial_restart();
+    cleocoop_restart();
     ((VoidFn)(uintptr_t)old_restart)();
 }
 
@@ -2070,6 +2148,7 @@ void cleoplus_tick(void)
     locks_tick();
     events_poll();
     cleorender_tick();
+    cleocoop_tick();
 }
 
 void cleoplus_install(void)
@@ -2081,7 +2160,7 @@ void cleoplus_install(void)
         { 0x0E0D, op_0E0D }, { 0x0E0F, op_0E0F }, { 0x0E1D, op_0E1D }, { 0x0E1E, cleodraw_0E1E }, { 0x0E23, op_0E23 },
         { 0x0E24, op_0E24 }, { 0x0E25, op_0E25 }, { 0x0E26, op_0E26 }, { 0x0E2A, cleoblip_0E2A }, { 0x0E2B, cleoblip_0E2B }, { 0x0E2C, op_0E2C }, { 0x0E2D, op_0E2D },
         { 0x0E2E, cleorender_0E2E }, { 0x0E2F, cleorender_0E2F }, { 0x0E30, cleorender_0E30 }, { 0x0E31, cleorender_0E31 }, { 0x0E32, op_0E32 },
-        { 0x0E33, op_0E33 }, { 0x0E34, op_0E34 }, { 0x0E35, cleorender_0E35 }, { 0x0E36, cleorender_0E36 }, { 0x0E37, cleorender_0E37 }, { 0x0E38, op_0E38 }, { 0x0E39, op_0E39 }, { 0x0E3A, cleorender_0E3A },
+        { 0x0E33, op_0E33 }, { 0x0E34, op_0E34 }, { 0x0E35, cleorender_0E35 }, { 0x0E36, cleorender_0E36 }, { 0x0E37, cleorender_0E37 }, { 0x0E38, op_0E38 }, { 0x0E39, op_0E39 }, { 0x0E3A, cleorender_0E3A }, { 0x0E3C, op_0E3C },
         { 0x0E3E, op_0E3E }, { 0x0E42, op_0E42 }, { 0x0E43, op_0E43 }, { 0x0E44, op_0E44 },
         { 0x0E46, op_0E46 }, { 0x0E47, op_0E47 }, { 0x0E48, op_0E48 }, { 0x0E49, op_0E49 },
         { 0x0E4A, op_0E4A }, { 0x0E4B, op_0E4B }, { 0x0E4C, op_0E4C }, { 0x0E59, op_0E59 },
@@ -2094,18 +2173,19 @@ void cleoplus_install(void)
         { 0x0E8C, op_0E8C }, { 0x0E8D, op_0E8D }, { 0x0E8E, op_0E8E }, { 0x0E8F, op_0E8F },
         { 0x0E90, op_0E90 }, { 0x0E91, op_0E91 }, { 0x0E92, op_0E92 }, { 0x0E93, op_0E93 },
         { 0x0E94, op_0E94 }, { 0x0E95, op_0E95 }, { 0x0E96, op_0E96 }, { 0x0E97, op_0E97 },
-        { 0x0E98, op_0E98 }, { 0x0E9C, op_0E9C }, { 0x0E9D, op_0E9D }, { 0x0E9E, op_0E9E },
-        { 0x0E9F, op_0E9F }, { 0x0EA3, op_0EA3 }, { 0x0EA4, op_0EA4 }, { 0x0EA5, op_0EA5 },
+        { 0x0E98, op_0E98 }, { 0x0E9A, cleospecial_0E9A }, { 0x0E9B, cleospecial_0E9B }, { 0x0E9C, op_0E9C }, { 0x0E9D, op_0E9D }, { 0x0E9E, op_0E9E },
+        { 0x0E9F, op_0E9F }, { 0x0EA0, cleocoop_0EA0 }, { 0x0EA1, cleocoop_0EA1 }, { 0x0EA2, cleocoop_0EA2 }, { 0x0EA3, op_0EA3 }, { 0x0EA4, op_0EA4 }, { 0x0EA5, op_0EA5 },
         { 0x0EA6, op_0EA6 }, { 0x0EAA, op_0EAA }, { 0x0EAB, op_0EAB }, { 0x0EAC, op_0EAC },
         { 0x0EAD, op_0EAD }, { 0x0EAE, op_0EAE }, { 0x0EAF, op_0EAF }, { 0x0EB0, op_0EB0 },
         { 0x0EB1, op_0EB1 }, { 0x0EB2, op_0EB2 }, { 0x0EB3, op_0EB3 }, { 0x0EB4, op_0EB4 }, { 0x0EB5, op_0EB5 }, { 0x0EB6, op_0EB6 },
         { 0x0EB7, op_0EB7 }, { 0x0EB8, op_0EB8 }, { 0x0EB9, op_0EB9 }, { 0x0EBA, op_0EBA },
-        { 0x0EBB, op_0EBB }, { 0x0EBC, op_0EBC }, { 0x0EBD, op_0EBD }, { 0x0EC7, op_0EC7 },
+        { 0x0EBB, op_0EBB }, { 0x0EBC, op_0EBC }, { 0x0EBD, op_0EBD }, { 0x0EBF, op_0EBF }, { 0x0EC0, op_0EC0 }, { 0x0EC1, op_0EC1 }, { 0x0EC7, op_0EC7 },
         { 0x0EC8, op_0EC8 }, { 0x0EC9, op_0EC9 }, { 0x0ECA, op_0ECA }, { 0x0ECB, op_0ECB },
         { 0x0ECC, op_0ECC }, { 0x0ECD, op_0ECD }, { 0x0ECE, op_0ECE }, { 0x0ECF, op_0ECF }, { 0x0ED9, op_0ED9 },
         { 0x0EE1, op_0EE1 }, { 0x0EEE, op_0EEE }, { 0x0EEF, op_0EEF }, { 0x0EF5, op_0EF5 }, { 0x0EF6, op_0EF6 },
         { 0x0EF8, op_0EF8 }, { 0x0EF9, op_0EF9 }, { 0x0EFA, op_0EFA }, { 0x0EFB, op_0EFB },
-        { 0x0EFC, op_0EFC }, { 0x0EFD, op_0EFD }, { 0x0EFF, op_0EFF }, { 0x0F03, cleorender_0F03 }, { 0x0F0D, op_0F0D },
+        { 0x0EFC, op_0EFC }, { 0x0EFD, op_0EFD }, { 0x0EFF, op_0EFF }, { 0x0F00, cleospecial_0F00 }, { 0x0F01, cleospecial_0F01 },
+        { 0x0F02, cleorender_0F02 }, { 0x0F03, cleorender_0F03 }, { 0x0F04, cleorender_0F04 }, { 0x0F05, cleospecial_0F05 }, { 0x0F0D, op_0F0D },
         { 0x0F0E, op_0F0E }, { 0x0F0F, op_0F0F }, { 0x0F10, op_0F10 }, { 0x0F11, op_0F11 },
         { 0x0F12, op_0F12 }, { 0x0F13, op_0F13 }, { 0x0F14, op_0F14 }, { 0x0F15, op_0F15 },
         { 0x0F16, op_0F16 }, { 0x0F17, op_0F17 },

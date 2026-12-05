@@ -1,5 +1,5 @@
 --[[ CLEO+ (JuniorDjjr's CLEO plugin, 0E00-0F17) for MoonLoader scripts, run
-by moonsamp.asi with or without CLEO:
+by moonsamp.asi with or without CLEO, or by CLEO+.cleo with SAMPFUNCS:
 
     local cp = require 'cleoplus'
     if cp.isCharReallyInAir(PLAYER_PED) then print(cp.getCharHealthPercent(PLAYER_PED)) end
@@ -13,14 +13,20 @@ pointers are numbers. Quats and matrices take NewOpcodes' scratch ones (1 to
 Only what MoonLoader, Lua, newopcodes.lua and cleo5.lua do not already have
 is here; docs/cleoplus.md names what to use for the rest. ]]
 local core = require 'moonsamp'
+local ffi = require 'ffi'
 
-local M = { available = core.available }
+local M = {
+    available = core.provides('CLEO+.cleo'),
+    needs = 'cleoplus needs moonsamp.asi, or CLEO with CLEO+.cleo',
+}
 
 -- For tests: see moonsamp.lua.
 function M._bind(fn)
     core._bind(fn)
     M.available = core.available
 end
+
+local call = core.caller(M)
 
 local function def(name, op, inputs, outputs, cond)
     core.define(M, name, op, inputs, outputs, cond)
@@ -139,6 +145,7 @@ pointer to x, y floats, drawn as a triangle strip. Needs moonsamp 0.13.0. ]]
 def('drawTexturePlus',                       0x0E1E, 'iiffffffbiiiiii', '') -- (texture, drawEvent, posX, posY, sizeX, sizeY, angle, depth, fixAr, maskVertCount, maskVertArray, red, green, blue, alpha)
 def('drawString',                            0x0E62, 'siffffbi', '')       -- (text, drawEvent, posX, posY, sizeX, sizeY, fixAr, font)
 def('drawStringExt',                         0x0E63, 'siffffbibifbiiiiiiiiiibiiii', '') -- (text, drawEvent, posX, posY, sizeX, sizeY, fixAr, font, prop, align, wrap, justify, red, green, blue, alpha, edge, shadow, dropRed, dropGreen, dropBlue, dropAlpha, background, backRed, backGreen, backBlue, backAlpha)
+def('getTextureFromSprite',                  0x0E3C, 'i', 'u')             -- (spriteSlot): rwTexture, of a sprite from MoonLoader's loadSprite
 
 -- pickups (MoonLoader v.027 has its own: getAllPickups and the rest)
 def('getPickupThisCoord',                    0x0E33, 'fffb', 'i', true)    -- (x, y, z, onlyValid): handle
@@ -199,6 +206,78 @@ def('setMatrixLookDirection',                0x0F0D, 'iffffff', '')        -- (m
 def('generateRandomIntInRangeWithSeed',      0x0EBC, 'iii', 'i')           -- (seed, min, max): randomInteger
 def('generateRandomFloatInRangeWithSeed',    0x0EBD, 'iff', 'f')           -- (seed, min, max): randomFloat
 
+-- FX: particles added to a script effect system (MoonLoader's createFxSystem and the rest)
+def('getFxSystemPointer',                    0x0EBF, 'i', 'u', true)       -- (particle): address
+def('addFxSystemParticle',                   0x0EC0, 'ifffffffffffff', '') -- (particle, posX, posY, posZ, velX, velY, velZ, size, brightness, r, g, b, a, lastFactor)
+def('isFxSystemAvailableWithName',           0x0EC1, 's', '', true)        -- (name)
+
+--[[ The second player: a char of the script's becomes player 2, with the
+second pad. Nothing happens while the game's second player slot has a char,
+and disableSecondPlayer only turns back the char setCharSecondPlayer made.
+Meant for single player: SA-MP syncs only player 1. ]]
+def('setCharSecondPlayer',                   0x0EA0, 'ibb', '')            -- (char, enableCamera, separateCars)
+def('disableSecondPlayer',                   0x0EA1, 'b', '')              -- (restoreCamera)
+def('fixTwoPlayersSeparatedCars',            0x0EA2, 'b', '')              -- (fix): share a car when near, as CLEO+ does each frame
+
+-- MoonLoader's loadSprite keeps each script's textures in a map of its own,
+-- script -> vector; the game's sprite slots hold them only while it draws.
+-- The map, its tree offset and the script id field are read off MoonLoader's
+-- code once; on a build where that fails the opcode runs instead.
+local spriteMap
+local function findSpriteMap()
+    if spriteMap ~= nil then return spriteMap end
+    spriteMap = false
+    local ok, base = pcall(function() return ffi.C.GetModuleHandleA('MoonLoader.asi') end)
+    if not ok or base == nil or type(thisScript) ~= 'function' then return false end
+    local b = ffi.cast('uint8_t *', base)
+    local function u32(p) return tonumber(ffi.cast('uint32_t *', p)[0]) end
+    local function rel(p) return p + 4 + ffi.cast('int32_t *', p)[0] end
+    local pe = u32(b + 0x3C)
+    local sec = b + pe + 24 + ffi.cast('uint16_t *', b + pe + 20)[0]
+    local start = b + u32(sec + 12)
+    local text = ffi.string(start, u32(sec + 8))
+    -- loadSprite: push 38Fh; push [edi+114h]; call; ...; push eax; push edi; call manager; mov ecx, eax; call add
+    local getter, add = text:match('h\143\3%z%z\255\183....\232....\139\6\131\196\8%[\133\192t.PW\232()....\139\200\232()....')
+    if not getter then return false end
+    getter, add = rel(start + getter - 1), rel(start + add - 1)
+    local map = ffi.string(getter, 0xC0):match('\184(....)d\137\13%z%z%z%z')
+    local tree = ffi.string(add, 7):match('^\131\236\12S\139\89(.)')
+    local id, again = text:match('\139\135(....)\137F\4'), select(2, text:gsub('\139\135....\137F\4', ''))
+    if not map or not tree or not id or again ~= 1 then return false end
+    local function le(str) return str:byte(1) + str:byte(2) * 256 + str:byte(3) * 65536 + str:byte(4) * 16777216 end
+    spriteMap = { at = le(map) + tree:byte(), id = le(id) }
+    return spriteMap
+end
+
+-- The texture of this script's sprite id, 0 for none; nil without the map.
+local function spriteTexture(id)
+    local t = findSpriteMap()
+    if not t then return nil end
+    local me = thisScript().id
+    local head = ffi.cast('uint8_t **', t.at)[0]
+    if head == nil then return 0 end
+    local stack = { ffi.cast('uint8_t **', head + 4)[0] }
+    while #stack > 0 do
+        local n = table.remove(stack)
+        if n ~= nil and n[0xD] == 0 then
+            local key = ffi.cast('uint8_t **', n + 0x10)[0]
+            if key ~= nil and ffi.cast('int32_t *', key + t.id)[0] == me then
+                local v = ffi.cast('uint32_t **', n + 0x14)
+                local count = tonumber(v[1] - v[0])
+                return id >= 1 and id <= count and tonumber(v[0][id - 1]) or 0
+            end
+            stack[#stack + 1] = ffi.cast('uint8_t **', n)[0]
+            stack[#stack + 1] = ffi.cast('uint8_t **', n + 8)[0]
+        end
+    end
+    return 0
+end
+
+local spriteOpcode = M.getTextureFromSprite
+M.getTextureFromSprite = function(id)
+    return spriteTexture(id) or spriteOpcode(id)
+end
+
 -- script events: callbacks, run from this script's own thread on its next frame
 
 --[[ CLEO+ runs an event's label inside the game's call. A Lua callback can't
@@ -207,12 +286,11 @@ thread of this script, once a frame. A deleted entity is gone by then: its
 handle and model come with the event. A create deleted again within the
 frame is left out. A callback that errors is reported and the rest still
 run. `toggle` false takes `fn` off again. Needs moonsamp 0.13.0. ]]
-local ffi = require 'ffi'
 pcall(ffi.cdef, 'int moonsamp_events_want(int type); int moonsamp_events(uint32_t *cursor, int32_t *out, int max);')
 local events
 do
     local ok, lib = pcall(ffi.load, 'moonsamp.asi')
-    if ok and pcall(function() return lib.moonsamp_events end) then
+    if ok and core.runner == 'moonsamp' and pcall(function() return lib.moonsamp_events end) then
         events = { want = lib.moonsamp_events_want, drain = lib.moonsamp_events }
     end
 end
@@ -267,7 +345,7 @@ local function pump()
 end
 
 local function set_event(op, toggle, fn)
-    if not events then error('moonsamp.asi has no script events (0.13.0 or newer)', 3) end
+    if not events then error('script events need moonsamp.asi 0.13.0 or newer', 3) end
     if type(fn) ~= 'function' then error('a function expected', 3) end
     local list = handlers[op] or {}
     handlers[op] = list
@@ -324,11 +402,11 @@ local my_blips, blip_guard = {}, nil
 
 -- (rwTextureOrRadarSprite, x, y, short, red, green, blue, alpha): handle, 0 when there are 1000 already
 function M.addCleoBlip(sprite, x, y, short, r, g, b, a)
-    local h = core.call(0x0E2A, 'iffbiiii', 'u', false, sprite, x, y, short, r, g, b, a)
+    local h = call(0x0E2A, 'iffbiiii', 'u', false, sprite, x, y, short, r, g, b, a)
     if h ~= 0 then
         my_blips[h] = true
         blip_guard = blip_guard or ffi.gc(ffi.new('char[1]'), function()
-            for k in pairs(my_blips) do core.call(0x0E2B, 'i', '', false, k) end
+            for k in pairs(my_blips) do call(0x0E2B, 'i', '', false, k) end
         end)
     end
     return h
@@ -337,22 +415,23 @@ end
 -- (handle)
 function M.removeCleoBlip(handle)
     my_blips[handle] = nil
-    return core.call(0x0E2B, 'i', '', false, handle)
+    return call(0x0E2B, 'i', '', false, handle)
 end
 
 -- render objects: a model drawn on a char's bone or on an object
 
 --[[ The model must be loaded (`requestModel`, `loadAllModelsNow`); with
-it or the owner missing the handle is 0. A render object goes when its owner does, when it is deleted, when the game restarts,
-or when the script that made it ends. The special-model ones (0F02, 0F04)
-come with the special models. Needs moonsamp 0.13.0. ]]
+it or the owner missing the handle is 0. The FromSpecial ones take a
+special model (`loadSpecialModel`) instead. A render object goes when its
+owner does, when it is deleted, when the game restarts, or when the script
+that made it ends. Needs moonsamp 0.13.0. ]]
 local my_objects, object_guard = {}, nil
 
 local function keep(h)
     if h ~= 0 then
         my_objects[h] = true
         object_guard = object_guard or ffi.gc(ffi.new('char[1]'), function()
-            for k in pairs(my_objects) do core.call(0x0E2F, 'i', '', false, k) end
+            for k in pairs(my_objects) do call(0x0E2F, 'i', '', false, k) end
         end)
     end
     return h
@@ -360,18 +439,28 @@ end
 
 -- (char, model, bone, x, y, z, rx, ry, rz): handle
 function M.createRenderObjectToCharBone(char, model, bone, x, y, z, rx, ry, rz)
-    return keep(core.call(0x0E2E, 'iiiffffff', 'i', false, char, model, bone, x, y, z, rx, ry, rz))
+    return keep(call(0x0E2E, 'iiiffffff', 'i', false, char, model, bone, x, y, z, rx, ry, rz))
 end
 
 -- (object, model, x, y, z, rx, ry, rz): handle
 function M.createRenderObjectToObject(object, model, x, y, z, rx, ry, rz)
-    return keep(core.call(0x0F03, 'iiffffff', 'i', false, object, model, x, y, z, rx, ry, rz))
+    return keep(call(0x0F03, 'iiffffff', 'i', false, object, model, x, y, z, rx, ry, rz))
+end
+
+-- (char, specialModel, bone, x, y, z, rx, ry, rz): handle
+function M.createRenderObjectToCharBoneFromSpecial(char, specialModel, bone, x, y, z, rx, ry, rz)
+    return keep(call(0x0F02, 'iiiffffff', 'i', false, char, specialModel, bone, x, y, z, rx, ry, rz))
+end
+
+-- (object, specialModel, x, y, z, rx, ry, rz): handle
+function M.createRenderObjectToObjectFromSpecial(object, specialModel, x, y, z, rx, ry, rz)
+    return keep(call(0x0F04, 'iiffffff', 'i', false, object, specialModel, x, y, z, rx, ry, rz))
 end
 
 -- (handle)
 function M.deleteRenderObject(handle)
     my_objects[handle] = nil
-    return core.call(0x0E2F, 'i', '', false, handle)
+    return call(0x0E2F, 'i', '', false, handle)
 end
 
 def('setRenderObjectAutoHide',               0x0E30, 'ibbb', '')           -- (handle, dead, weapon, car): hidden while the owner is dead, holds a weapon or is in a car
@@ -380,6 +469,54 @@ def('setRenderObjectPosition',               0x0E35, 'ifff', '')           -- (h
 def('setRenderObjectRotation',               0x0E36, 'ifff', '')           -- (handle, x, y, z): degrees about X, Y and Z
 def('setRenderObjectScale',                  0x0E37, 'ifff', '')           -- (handle, x, y, z)
 def('setRenderObjectDistortion',             0x0E3A, 'iffff', '')          -- (handle, a, b, c, d): CLEO+ writes them to the matrix's at.x, at.z, pos.x and pos.y
+
+-- special models and characters: models read from files, not the model list
+
+--[[ A special model is a DFF and TXD read from the game folder, named
+without their extensions, for the FromSpecial render objects. A special
+character is a ped DFF from the special models in gta3.img loaded into a
+model id (`loadAllModelsNow` loads it); an id with no model gets one. A
+script's special models and characters go when it ends. Needs moonsamp
+0.13.0. ]]
+local my_specials, my_chars, special_guard = {}, {}, nil
+
+local function guard_specials()
+    special_guard = special_guard or ffi.gc(ffi.new('char[1]'), function()
+        for k in pairs(my_specials) do call(0x0F01, 'i', '', false, k) end
+        for id in pairs(my_chars) do call(0x0E9B, 'i', '', false, id) end
+    end)
+end
+
+-- (dff, txd): ok, specialModel
+function M.loadSpecialModel(dff, txd)
+    local ok, h = call(0x0F00, 'ss', 'i', true, dff, txd)
+    if ok then
+        my_specials[h] = true
+        guard_specials()
+    end
+    return ok, h
+end
+
+-- (specialModel)
+function M.removeSpecialModel(specialModel)
+    my_specials[specialModel] = nil
+    return call(0x0F01, 'i', '', false, specialModel)
+end
+
+def('getSpecialModelData',                   0x0F05, 'i', 'iii')           -- (specialModel): 0, 0, -1 for a bad handle
+
+-- (id, name)
+function M.loadSpecialCharacterForId(id, name)
+    my_chars[id] = true
+    guard_specials()
+    return call(0x0E9A, 'is', '', false, id, name)
+end
+
+-- (id)
+function M.unloadSpecialCharacterFromId(id)
+    my_chars[id] = nil
+    return call(0x0E9B, 'i', '', false, id)
+end
 
 -- easing and noise: plain math, so computed here, not by an opcode
 

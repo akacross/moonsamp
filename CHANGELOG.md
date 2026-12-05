@@ -19,9 +19,34 @@
   `createRenderObjectToObject` draw a model on a char's bone or on an
   object, with its offset, rotation, scale and auto-hide set by the
   `setRenderObject*` functions. One goes when its owner does.
+- CLEO+'s special models and characters: `loadSpecialModel` reads a DFF
+  and TXD from the game folder for `createRenderObjectToCharBoneFromSpecial`
+  and `createRenderObjectToObjectFromSpecial`; `loadSpecialCharacterForId`
+  loads a special ped model into a model id.
+- CLEO+'s last opcodes: `getTextureFromSprite` (the texture of a sprite
+  from MoonLoader 026.5's `loadSprite`), the FX ones (`getFxSystemPointer`,
+  `addFxSystemParticle`, `isFxSystemAvailableWithName`) and the second
+  player (`setCharSecondPlayer`, `disableSecondPlayer`,
+  `fixTwoPlayersSeparatedCars`).
+- With SAMPFUNCS installed, moonsamp stays off. newopcodes.lua, cleo5.lua
+  and cleoplus.lua now run their opcodes through CLEO's handlers then
+  (NewOpcodes.cleo, CLEO 5, CLEO+.cleo), and a lib whose plugin is
+  missing errors. Before, every call returned nothing. moonsamp.asi exports
+  `moonsamp_active` to say which runs them. The audio stream functions and
+  the script events still need moonsamp.
 
 **Fixed**
 
+- A string passed as a char * (MoonLoader passes strings over 255 bytes
+  that way) reached about 30 opcodes as an empty string: they read only the
+  copy, which was left empty. Among them NewOpcodes' bone and car component
+  names, texture paths and texts.
+- NewOpcodes' 0D77 (`hideObjectAtomic`) cleared all of an atomic's flags
+  instead of just its render flag. 0D7C (`loadTextureDdsFromFile`) cut the
+  last four characters off a path with no `.dds`.
+
+- `requestPriorityModel` from Lua put a stack address in the game's
+  script resource list, where it stayed.
 - Pressing Alt+Enter twice under DXVK crashed the game with a stack
   overflow, as did switching a launcher's display between borderless and
   fullscreen. DXVK hooks the game window's procedure in fullscreen and can't
@@ -29,6 +54,10 @@
   fullscreen its old hook sends every message round the chain again.
   moonsamp's procedure now sees a message come back and passes it on to the
   game's own procedure, once.
+- Windowed after Alt+Enter under DXVK, the game got no window messages:
+  DXVK's old hook ends each one in DefWindowProc once DXVK has let go of
+  the window. moonsamp points DXVK's two DefWindowProc imports, which
+  nothing else in its d3d9.dll uses, at the game window's own procedure.
 
 ## 0.12.0
 

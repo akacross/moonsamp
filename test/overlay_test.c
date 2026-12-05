@@ -256,6 +256,29 @@ static int iat_slots(HMODULE m, void *target)
     return count;
 }
 
+static void **iat_slot(HMODULE m, void *target)
+{
+    uint8_t *b = (uint8_t *)m;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(b + ((IMAGE_DOS_HEADER *)b)->e_lfanew);
+    IMAGE_IMPORT_DESCRIPTOR *imp = (IMAGE_IMPORT_DESCRIPTOR *)(b +
+        nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+    for (; imp->Name; imp++) {
+        void **slot = (void **)(b + imp->FirstThunk);
+        for (; *slot; slot++)
+            if (*slot == target)
+                return slot;
+    }
+    return NULL;
+}
+
+static UINT dxvk_class_got;
+static LRESULT CALLBACK dxvk_class_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg >= WM_APP)
+        dxvk_class_got = msg;
+    return DefWindowProcA(w, msg, wp, lp);
+}
+
 static int log_has(const char *needle)
 {
     static char buf[1 << 20];
@@ -279,7 +302,7 @@ __declspec(dllexport) int run(void)
     void *crt_fwrite = NULL;
     WriteLogFn ml_write, ml_fwrite;
     static HWND window_slot;
-    void **vt, *orig_present;
+    void **vt, *orig_present, **dxvk_def;
     int ev, id;
 
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -356,6 +379,7 @@ __declspec(dllexport) int run(void)
     patch_slot(&vt[83], (void *)count_draw_up);
     orig_present = vt[17];
 
+    dxvk_def = iat_slot(d3d9, (void *)DefWindowProcA);
     check(LoadLibraryA("moonsamp.asi") != NULL, "moonsamp.asi loads");
     {
         uint8_t *tramp = *(int32_t *)0x561932 + (uint8_t *)0x561936;
@@ -365,6 +389,25 @@ __declspec(dllexport) int run(void)
     check(vt[17] != orig_present, "the device's Present is hooked");
     check(GetWindowLongA(hwnd, GWL_WNDPROC) != (LONG)(base + L->update_players),
           "the window goes through moonsamp, over SA-MP's procedure");
+    if (log_has("DXVK's d3d9.dll at")) {
+        /* DXVK's procedure, unhooked under another, ends in DefWindowProc */
+        typedef LRESULT (WINAPI *DefFn)(HWND, UINT, WPARAM, LPARAM);
+        DefFn def = dxvk_def ? (DefFn)*dxvk_def : NULL;
+        LONG keep = GetClassLongA(hwnd, GCL_WNDPROC);
+        check(def && (void *)def != (void *)DefWindowProcA, "DXVK's DefWindowProcA import is moonsamp's");
+        SetClassLongA(hwnd, GCL_WNDPROC, (LONG)dxvk_class_proc);
+        dxvk_class_got = 0;
+        if (def)
+            def(hwnd, WM_APP + 7, 1, 2);
+        check(dxvk_class_got == WM_APP + 7, "through it the game window's message reaches the class procedure");
+        dxvk_class_got = 0;
+        if (def)
+            def(GetDesktopWindow(), WM_APP + 8, 0, 0);
+        check(dxvk_class_got == 0, "another window's goes to DefWindowProc");
+        SetClassLongA(hwnd, GCL_WNDPROC, keep);
+    } else {
+        printf("d3d9.dll is not DXVK's: its DefWindowProc imports are left alone\n");
+    }
     check(iat_slots(ml, write_file) == 0, "MoonLoader.asi's WriteFile is hooked");
     check(iat_slots(ml, crt_fwrite) == 0, "and its fwrite (v.027's log)");
     if (ml_fwrite) {

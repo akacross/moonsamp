@@ -135,6 +135,11 @@ __declspec(dllexport) int run(void)
     call(0x0C90, n);
     check(COND == 0, "0C90 no longer finds it");
 
+    {
+        int (__cdecl *active)(void) = (int (__cdecl *)(void))GetProcAddress(m, "moonsamp_active");
+        check(active && active() == 1, "moonsamp_active: moonsamp runs the Lua libs' opcodes");
+    }
+
     /* a MoonLoader script that ends takes its commands with it */
     {
         void (__cdecl *ended)(void *) = (void (__cdecl *)(void *))GetProcAddress(m, "moonsamp_script_ended");
