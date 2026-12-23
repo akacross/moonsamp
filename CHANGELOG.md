@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+
+- A crash at `moonsamp.asi+0x148CC` when the mouse moved after a Direct3D
+  reset had failed: DXVK then reports success but gives no back buffer.
+
 ## 0.13.0
 
 **Added**

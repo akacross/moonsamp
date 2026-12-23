@@ -408,9 +408,10 @@ void edit_draw(EditLine *e, int f, int x, int y, int w, uint32_t argb, int focus
 
 static void read_size(void)
 {
-    IDirect3DSurface9 *bb;
+    IDirect3DSurface9 *bb = NULL;
     D3DSURFACE_DESC d;
-    if (FAILED(IDirect3DDevice9_GetBackBuffer(dev, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)))
+    /* after a Reset that failed, DXVK returns D3D_OK and no surface */
+    if (FAILED(IDirect3DDevice9_GetBackBuffer(dev, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) || !bb)
         return;
     if (SUCCEEDED(IDirect3DSurface9_GetDesc(bb, &d))) {
         width = d.Width;
@@ -431,7 +432,7 @@ static void to_pixels(POINT p, int *x, int *y)
     *x = *y = -1;
     if (!width && dev)
         read_size();
-    if (!window || !GetClientRect(window, &rc) || rc.right <= 0 || rc.bottom <= 0)
+    if (!width || !window || !GetClientRect(window, &rc) || rc.right <= 0 || rc.bottom <= 0)
         return;
     *x = p.x * width / rc.right;
     *y = p.y * height / rc.bottom;

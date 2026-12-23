@@ -723,6 +723,23 @@ __declspec(dllexport) int run(void)
         begin(); put_int(tex); op(0x0B72);
         check(COND == 1, "0B72 releases it");
     }
+    {   /* a Reset that fails: DXVK then has no back buffer, and says D3D_OK to GetBackBuffer */
+        D3DPRESENT_PARAMETERS pp = { 0 };
+        IDirect3DTexture9 *tex = NULL;
+        pp.Windowed = TRUE;
+        pp.SwapEffect = D3DSWAPEFFECT_COPY;
+        pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+        pp.BackBufferWidth = W;
+        pp.BackBufferHeight = H;
+        pp.hDeviceWindow = hwnd;
+        IDirect3DDevice9_CreateTexture(dev, 64, 64, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &tex, NULL);
+        check(tex && FAILED(IDirect3DDevice9_Reset(dev, &pp)), "Reset fails while a default-pool texture is held");
+        fflush(stdout);
+        SendMessageA(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(50, 50));
+        IDirect3DDevice9_Present(dev, NULL, NULL, NULL, NULL);
+        check(1, "a mouse message and a Present after it do not crash");
+        if (tex) IDirect3DTexture9_Release(tex);
+    }
     {
         D3DPRESENT_PARAMETERS pp = { 0 };
         pp.Windowed = TRUE;
